@@ -1,5 +1,9 @@
 {
   "psBridge": {
+    "Switch": "开关",
+    "Function name": "功能名",
+    "Double-click to rename": "双击修改功能名",
+    "From input": "由输入控制",
     "Seed": "种子",
     "Slider": "滑块",
     "Value": "数值",
@@ -107,6 +111,17 @@
     "Upload image": "上传图片",
     "Image preview": "图像预览",
     "Previous image": "上一张",
-    "Next image": "下一张"
+    "Next image": "下一张",
+    "Output type": "输出类型",
+    "Parameter key": "参数键",
+    "Label": "显示名称",
+    "Expected an integer": "请输入整数",
+    "Integer mode requires at least two integers in range": "请先调整范围，使其至少包含两个整数",
+    "Expected True or False": "请选择 True 或 False",
+    "Invalid resolution tier": "分辨率档位无效",
+    "Invalid resolution mapping": "该档位的值与输出类型不匹配",
+    "Disconnect incompatible outputs before changing the type.": "请先断开不接受新类型的连线。",
+    "Node catalogs differ. Update both bridge components and reload ComfyUI.": "节点目录版本不一致。请同步更新两端并重新加载 ComfyUI。",
+    "Reload ComfyUI to use the new node catalog.": "请重新加载 ComfyUI 以使用新节点目录。"
   }
 }

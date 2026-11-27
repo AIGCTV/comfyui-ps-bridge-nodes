@@ -1002,6 +1002,9 @@
         },
         "dependencies": {
           "$ref": "#/$defs/dependencies"
+        },
+        "inactiveInputNodeIds": {
+          "$ref": "#/$defs/inactiveInputNodeIds"
         }
       },
       "required": [
@@ -1307,6 +1310,9 @@
         },
         "manifest": {
           "$ref": "#/$defs/manifest"
+        },
+        "inactiveInputNodeIds": {
+          "$ref": "#/$defs/inactiveInputNodeIds"
         }
       },
       "required": [
@@ -3253,271 +3259,55 @@
       "type": "object",
       "properties": {
         "VP_Seed": {
-          "type": "object",
-          "properties": {
-            "inputs": {
-              "type": "object",
-              "additionalProperties": {
-                "type": "string"
-              }
-            },
-            "outputs": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "properties": {
-                  "index": {
-                    "$ref": "#/$defs/revision"
-                  },
-                  "name": {
-                    "$ref": "#/$defs/identifier"
-                  },
-                  "type": {
-                    "$ref": "#/$defs/identifier"
-                  }
-                },
-                "required": [
-                  "index",
-                  "name",
-                  "type"
-                ],
-                "additionalProperties": false
-              }
-            },
-            "singleton": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "inputs",
-            "outputs",
-            "singleton"
-          ],
-          "additionalProperties": false
+          "$ref": "#/$defs/nodeCatalogEntry"
         },
         "VP_Slider": {
-          "type": "object",
-          "properties": {
-            "inputs": {
-              "type": "object",
-              "additionalProperties": {
-                "type": "string"
-              }
-            },
-            "outputs": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "properties": {
-                  "index": {
-                    "$ref": "#/$defs/revision"
-                  },
-                  "name": {
-                    "$ref": "#/$defs/identifier"
-                  },
-                  "type": {
-                    "$ref": "#/$defs/identifier"
-                  }
-                },
-                "required": [
-                  "index",
-                  "name",
-                  "type"
-                ],
-                "additionalProperties": false
-              }
-            },
-            "singleton": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "inputs",
-            "outputs",
-            "singleton"
-          ],
-          "additionalProperties": false
+          "$ref": "#/$defs/nodeCatalogEntry"
+        },
+        "VP_Bool": {
+          "$ref": "#/$defs/nodeCatalogEntry"
+        },
+        "VP_Resolution": {
+          "$ref": "#/$defs/nodeCatalogEntry"
+        },
+        "VP_ResolutionString": {
+          "$ref": "#/$defs/nodeCatalogEntry"
         },
         "VP_Prompt": {
-          "type": "object",
-          "properties": {
-            "inputs": {
-              "type": "object",
-              "additionalProperties": {
-                "type": "string"
-              }
-            },
-            "outputs": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "properties": {
-                  "index": {
-                    "$ref": "#/$defs/revision"
-                  },
-                  "name": {
-                    "$ref": "#/$defs/identifier"
-                  },
-                  "type": {
-                    "$ref": "#/$defs/identifier"
-                  }
-                },
-                "required": [
-                  "index",
-                  "name",
-                  "type"
-                ],
-                "additionalProperties": false
-              }
-            },
-            "singleton": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "inputs",
-            "outputs",
-            "singleton"
-          ],
-          "additionalProperties": false
+          "$ref": "#/$defs/nodeCatalogEntry"
         },
         "VP_Batch": {
-          "type": "object",
-          "properties": {
-            "inputs": {
-              "type": "object",
-              "additionalProperties": {
-                "type": "string"
-              }
-            },
-            "outputs": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "properties": {
-                  "index": {
-                    "$ref": "#/$defs/revision"
-                  },
-                  "name": {
-                    "$ref": "#/$defs/identifier"
-                  },
-                  "type": {
-                    "$ref": "#/$defs/identifier"
-                  }
-                },
-                "required": [
-                  "index",
-                  "name",
-                  "type"
-                ],
-                "additionalProperties": false
-              }
-            },
-            "singleton": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "inputs",
-            "outputs",
-            "singleton"
-          ],
-          "additionalProperties": false
+          "$ref": "#/$defs/nodeCatalogEntry"
         },
         "VP_Image": {
-          "type": "object",
-          "properties": {
-            "inputs": {
-              "type": "object",
-              "additionalProperties": {
-                "type": "string"
-              }
-            },
-            "outputs": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "properties": {
-                  "index": {
-                    "$ref": "#/$defs/revision"
-                  },
-                  "name": {
-                    "$ref": "#/$defs/identifier"
-                  },
-                  "type": {
-                    "$ref": "#/$defs/identifier"
-                  }
-                },
-                "required": [
-                  "index",
-                  "name",
-                  "type"
-                ],
-                "additionalProperties": false
-              }
-            },
-            "singleton": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "inputs",
-            "outputs",
-            "singleton"
-          ],
-          "additionalProperties": false
+          "$ref": "#/$defs/nodeCatalogEntry"
+        },
+        "VP_ImageV2": {
+          "$ref": "#/$defs/nodeCatalogEntry"
         },
         "VP_SendToPS": {
-          "type": "object",
-          "properties": {
-            "inputs": {
-              "type": "object",
-              "additionalProperties": {
-                "type": "string"
-              }
-            },
-            "outputs": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "properties": {
-                  "index": {
-                    "$ref": "#/$defs/revision"
-                  },
-                  "name": {
-                    "$ref": "#/$defs/identifier"
-                  },
-                  "type": {
-                    "$ref": "#/$defs/identifier"
-                  }
-                },
-                "required": [
-                  "index",
-                  "name",
-                  "type"
-                ],
-                "additionalProperties": false
-              }
-            },
-            "singleton": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "inputs",
-            "outputs",
-            "singleton"
-          ],
-          "additionalProperties": false
+          "$ref": "#/$defs/nodeCatalogEntry"
+        },
+        "VP_SliderFloat": {
+          "$ref": "#/$defs/nodeCatalogEntry"
+        },
+        "VP_SliderInt": {
+          "$ref": "#/$defs/nodeCatalogEntry"
         }
       },
       "required": [
         "VP_Seed",
         "VP_Slider",
+        "VP_Bool",
+        "VP_Resolution",
+        "VP_ResolutionString",
         "VP_Prompt",
         "VP_Batch",
         "VP_Image",
-        "VP_SendToPS"
+        "VP_ImageV2",
+        "VP_SendToPS",
+        "VP_SliderFloat",
+        "VP_SliderInt"
       ],
       "additionalProperties": false
     },
@@ -4271,6 +4061,56 @@
     },
     "runtimeManifest": {
       "$ref": "#/$defs/manifest"
+    },
+    "nodeCatalogEntry": {
+      "type": "object",
+      "properties": {
+        "inputs": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "outputs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "index": {
+                "$ref": "#/$defs/revision"
+              },
+              "name": {
+                "$ref": "#/$defs/identifier"
+              },
+              "type": {
+                "$ref": "#/$defs/identifier"
+              }
+            },
+            "required": [
+              "index",
+              "name",
+              "type"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "singleton": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "inputs",
+        "outputs",
+        "singleton"
+      ],
+      "additionalProperties": false
+    },
+    "inactiveInputNodeIds": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/identifier"
+      },
+      "uniqueItems": true
     }
   }
 }

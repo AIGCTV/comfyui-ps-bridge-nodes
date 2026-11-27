@@ -29,6 +29,9 @@ export const definitions = {
     [{id:'preview',kind:'preview',grow:true}]],
 };
 
+layouts.VP_ImageV2=layouts.VP_Image;
+definitions.VP_ImageV2=definitions.VP_Image;
+
 export function controlLayout(type, width, y, height, error = '') {
   const rows = definitions[type] || [];
   const panel = {x:10,y:y+10,w:Math.max(0,width-20),h:Math.max(0,height-20)};
@@ -50,7 +53,7 @@ export function controlLayout(type, width, y, height, error = '') {
   }
   const preview=controls.find(c=>c.kind==='preview');
   // Native outputs share this geometry and sit directly over the preview.
-  const outputPositions=preview?Array.from({length:5},(_,i)=>[preview.x+preview.w-8,preview.y+12+i*20]):[];
+  const outputPositions=preview?Array.from({length:type==='VP_ImageV2'?6:5},(_,i)=>[preview.x+preview.w-8,preview.y+12+i*20]):[];
   return {panel,controls,outputPositions,error: error ? {x:panel.x+10,y:Math.min(top,panel.y+panel.h-25),w:contentWidth,h:24} : null};
 }
 

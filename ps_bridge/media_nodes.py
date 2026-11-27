@@ -39,7 +39,7 @@ def run_context(cls, request_id):
     service.runs.associate_execution(request_id, prompt_id)
     return service, run, context
 
-def load_image(path, *, local=False):
+def load_image(path, *, local=False, auto_channels=False):
     with Image.open(path) as image:
         require(image.width * image.height <= BRIDGE_MAX_PIXELS and not getattr(image, "is_animated", False),
                 "ASSET_INVALID", "Unsupported image size or animation")
@@ -52,16 +52,19 @@ def load_image(path, *, local=False):
             require(len(header) >= 29 and header[24] <= 8, "UNSUPPORTED_PIXEL_FORMAT", "High-bit-depth PNG is unsupported")
         if local:
             image = ImageOps.exif_transpose(image)
-        # Materialize only the tensors returned by this node. A full float RGBA
-        # intermediate followed by RGB/alpha copies doubles peak pixel memory.
-        rgb_pixels = np.asarray(image.convert("RGB"), dtype=np.float32)
-        rgb_pixels /= 255.0
         if "A" in image.getbands() or "transparency" in image.info:
             channel = image.getchannel("A") if "A" in image.getbands() else image.convert("RGBA").getchannel("A")
+            if auto_channels and channel.getextrema()[0] < 255:
+                pixels = np.asarray(image.convert("RGBA"), dtype=np.float32)
+                pixels /= 255.0
+                rgba = torch.from_numpy(pixels).unsqueeze(0)
+                return rgba, rgba[..., 3]
             opacity_pixels = np.asarray(channel, dtype=np.float32)
             opacity_pixels /= 255.0
         else:
             opacity_pixels = np.ones((image.height, image.width), dtype=np.float32)
+        rgb_pixels = np.asarray(image.convert("RGB"), dtype=np.float32)
+        rgb_pixels /= 255.0
     rgb = torch.from_numpy(rgb_pixels).unsqueeze(0)
     opacity = torch.from_numpy(opacity_pixels).unsqueeze(0)
     return rgb, opacity
@@ -69,20 +72,28 @@ def load_image(path, *, local=False):
 HIDDEN = [io.Hidden.prompt, io.Hidden.extra_pnginfo, io.Hidden.unique_id]
 
 class VPImage(io.ComfyNode):
+    auto_channels = False
+
     @classmethod
     def define_schema(cls):
         from .protocol import NODE_CATEGORY
-        from pathlib import Path
-        files = sorted(str(p.relative_to(folder_paths.get_input_directory())).replace('\\', '/')
-                       for p in Path(folder_paths.get_input_directory()).rglob('*')
-                       if p.is_file() and p.suffix.lower() in {'.png', '.jpg', '.jpeg', '.webp'})
-        return io.Schema(node_id="VP_Image", display_name="PS Images", category=NODE_CATEGORY,
+        outputs = [io.Image.Output("RGB")]
+        if cls.auto_channels:
+            outputs.append(io.Image.Output("RGBA"))
+        outputs.extend([io.Mask.Output("ALPHA"), io.Mask.Output("MASK"), io.Int.Output("width"), io.Int.Output("height")])
+        return io.Schema(node_id="VP_ImageV2" if cls.auto_channels else "VP_Image", display_name="PS Images", category=NODE_CATEGORY,
+            is_deprecated=not cls.auto_channels,
             inputs=[io.Combo.Input("slot", display_name="Image Name", options=list(SLOTS), default="main", socketless=True),
                     io.Boolean.Input("required", default=True, socketless=True, advanced=True),
-                    io.Combo.Input("file_name", options=['', *files], default='', socketless=True),
+                    text("file_name"),
                     text("selection_file", advanced=True), text("request_id")],
-            outputs=[io.Image.Output("RGB"), io.Mask.Output("ALPHA"), io.Mask.Output("MASK"),
-                     io.Int.Output("width"), io.Int.Output("height")], hidden=HIDDEN, has_intermediate_output=True)
+            outputs=outputs, hidden=HIDDEN, has_intermediate_output=True)
+
+    @classmethod
+    def _missing(cls, preview):
+        blocked = ExecutionBlocker(None)
+        values = (blocked,) * (4 if cls.auto_channels else 3)
+        return io.NodeOutput(*values, 0, 0, ui=preview)
 
     @classmethod
     def execute(cls, slot="main", required=True, file_name="", selection_file="", request_id=""):
@@ -100,8 +111,7 @@ class VPImage(io.ComfyNode):
             asset = next((a for a in run["media"]["images"] if a["role"] == slot), None)
             if asset is None:
                 require(not required, "MISSING_MEDIA", "Required image is absent")
-                return io.NodeOutput(ExecutionBlocker(None), ExecutionBlocker(None), ExecutionBlocker(None), 0, 0,
-                                     ui={"ps_preview": [], "has_selection": [False]})
+                return cls._missing({"ps_preview": [], "has_selection": [False]})
             require(service.assets.get(run["controllerClientId"], asset["assetId"]) == asset,
                     "BINDING_INVALID", "Image asset differs from the frozen run")
             path = service.assets.path(asset["assetId"])
@@ -112,14 +122,12 @@ class VPImage(io.ComfyNode):
                 selection_path = service.assets.path(selection["assetId"])
         else:
             if not file_name and not required:
-                return io.NodeOutput(ExecutionBlocker(None), ExecutionBlocker(None), ExecutionBlocker(None), 0, 0,
-                                     ui={"ps_preview": [], "ps_preview_file": [file_name], "has_selection": [False]})
+                return cls._missing({"ps_preview": [], "ps_preview_file": [file_name], "has_selection": [False]})
             require(bool(file_name), "MISSING_MEDIA", "Select an input file for standalone testing")
             path = input_path(file_name)
             selection_path = input_path(selection_file, field="selection_file") if slot == "main" and selection_file else None
-        image, opacity = load_image(path, local=not request_id)
+        image, opacity = load_image(path, local=not request_id, auto_channels=cls.auto_channels)
         height, width = image.shape[1:3]
-        mask = torch.ones((1, height, width), dtype=torch.float32)
         if selection_path:
             with Image.open(selection_path) as selected:
                 require(selected.mode == "L" and selected.size == (width, height), "ASSET_INVALID",
@@ -128,15 +136,19 @@ class VPImage(io.ComfyNode):
                 selection_pixels = np.asarray(selected, dtype=np.float32)
                 selection_pixels /= 255.0
                 mask = torch.from_numpy(selection_pixels).unsqueeze(0)
+        else:
+            mask = torch.zeros((1, height, width), dtype=torch.float32)
         # Business thumbnails are delivered only by the scoped authenticated endpoint,
         # never by ComfyUI's globally addressable /view temporary preview.
         preview = None
         if not request_id:
-            saved = ui.PreviewImage(torch.cat((image, opacity.unsqueeze(-1)), dim=-1), cls=cls)
+            preview_image = image if cls.auto_channels else torch.cat((image, opacity.unsqueeze(-1)), dim=-1)
+            saved = ui.PreviewImage(preview_image, cls=cls)
             # A namespaced UI key keeps the standard output store from drawing a
             # second preview below our checkerboard. Still use the core PNG helper.
             preview = {"ps_preview": saved.as_dict()["images"], "ps_preview_file": [file_name]}
-        return io.NodeOutput(image, opacity, mask, int(width), int(height), ui=preview)
+        colors = (image[..., :3], image) if cls.auto_channels else (image,)
+        return io.NodeOutput(*colors, opacity, mask, int(width), int(height), ui=preview)
 
     @classmethod
     def fingerprint_inputs(cls, request_id="", file_name="", selection_file="", slot="main", **kwargs):
@@ -145,3 +157,7 @@ class VPImage(io.ComfyNode):
             return digest({"runId": request_id, "slot": slot, "media": run["media"]})
         return digest({"image": byte_digest(input_path(file_name).read_bytes()) if file_name else "missing",
                        "selection": byte_digest(input_path(selection_file, field="selection_file").read_bytes()) if slot == "main" and selection_file else None})
+
+
+class VPImageV2(VPImage):
+    auto_channels = True

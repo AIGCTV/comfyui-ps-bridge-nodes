@@ -1,6 +1,6 @@
 import {setWidgetValue} from './widget_values.js';
 import {t} from "./i18n.js";
-import {kind, widget, value, graphNodes, SLOTS, MAX_SEED, normalizeSlider} from './node_bindings.js';
+import {isImageType,kind, widget, value, graphNodes, SLOTS, MAX_SEED, normalizeSlider} from './node_bindings.js';
 import {groupKey,groupMembers,sharedFields,sharedValues} from './shared_parameters.js';
 
 /** @typedef {'local'|'remote'|'restore'|'execution'} ChangeSource */
@@ -19,9 +19,24 @@ export function prepareChange(node, patch) {
         throw new Error(t("Seed is outside the safe integer range"));
       if ('mode' in next && !['fixed', 'random'].includes(next.mode)) throw new Error(t("Invalid Seed mode"));
       break;
+    case 'VP_SliderInt':
+      if (!['value','min','max','step'].every(k=>Number.isSafeInteger(read(k)))) throw new Error(t('Expected an integer'));
+      // Integer and float sliders use the same step grid.
+    case 'VP_SliderFloat':
     case 'VP_Slider':
       if (['value', 'min', 'max', 'step'].some(k => k in next))
         next.value = normalizeSlider(read('value'), read('min'), read('max'), read('step'));
+      break;
+    case 'VP_Bool':
+      if ('value' in next && typeof next.value !== 'boolean') throw new Error(t('Expected True or False'));
+      break;
+    case 'VP_Resolution':
+    case 'VP_ResolutionString':
+      if ('value' in next && !['1k','2k','4k'].includes(next.value)) throw new Error(t('Invalid resolution tier'));
+      for (const name of ['value_1k','value_2k','value_4k']) {
+        if (name in next && (kind(node)==='VP_Resolution' ? !Number.isSafeInteger(next[name]) : typeof next[name]!=='string'))
+          throw new Error(t('Invalid resolution mapping'));
+      }
       break;
     case 'VP_Batch':
       if ('value' in next && (!Number.isInteger(next.value) || next.value < 1 || next.value > 4))
@@ -30,7 +45,7 @@ export function prepareChange(node, patch) {
     case 'VP_Prompt':
       if ('text' in next && typeof next.text !== 'string') throw new Error(t("Prompt must be text"));
       break;
-    case 'VP_Image':
+    case 'VP_Image': case 'VP_ImageV2':
       if ('slot' in next && !SLOTS.includes(next.slot))
         throw new Error(t("Invalid image slot; choose main or ref1–ref5"));
       break;
@@ -58,7 +73,7 @@ export function commitChange(node, patch, {source = 'local', definition = false,
   for(const peer of peers){
     for(const [name,v] of Object.entries(peer.patch))setWidgetValue(widget(peer.node,name),v);
     peer.node.__psUI?.refresh?.();
-    if(kind(peer.node)==='VP_Image'&&'file_name' in shared)peer.node.__psUI?.previewFile?.();
+    if(isImageType(kind(peer.node))&&'file_name' in shared)peer.node.__psUI?.previewFile?.();
   }
   changed(graph?.rootGraph || graph);
   node.__psUI?.refresh?.();
@@ -88,6 +103,24 @@ export function reconcileShared(graph, newcomer=null) {
     }
   }
   return [...normalized];
+}
+
+/** Preserve the original binding and give pasted or legacy duplicates their own IDs. */
+export function reconcileBoolBindings(graph, newcomer=null) {
+  const nodes=graphNodes(graph).filter(node=>kind(node)==='VP_Bool');
+  const ids=new Set(), sources=new Set();
+  // Pasting may insert the copy before the original in traversal order.
+  for(const node of newcomer ? [...nodes.filter(n=>n!==newcomer),newcomer] : nodes) {
+    let id=value(node,'param_id'), source;
+    try { source=JSON.parse(value(node,'source_json')).key; } catch { continue; }
+    if((!newcomer || node===newcomer) && (ids.has(id) || sources.has(source))){
+      id='switch-'+crypto.randomUUID();
+      source=id;
+      commitChange(node,{param_id:id,source_json:JSON.stringify({kind:'parameter',key:id})},{source:'restore'});
+    }
+    ids.add(id);
+    sources.add(source);
+  }
 }
 
 /** Hidden output identities must be repaired without asking users to edit IDs. */

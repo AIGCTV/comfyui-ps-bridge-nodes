@@ -1,6 +1,6 @@
 import {t,localizeNode} from "./i18n.js";
 import {responseError, requestError, safeErrorText} from './transport_errors.js';
-import {NODE_TYPES,kind,value,graphNodes,issues,SLOTS,SLOT_LABELS} from './node_bindings.js';
+import {NODE_TYPES,isImageType,kind,value,graphNodes,issues,SLOTS,SLOT_LABELS} from './node_bindings.js';
 
 import {commitChange} from './node_state.js';
 import {ResourceScope} from './resource_scope.js';
@@ -27,6 +27,13 @@ export function adaptNodeInputs(node){
     if(node.inputs[i].link!=null)connected.push(node.inputs[i].name);
     node.removeInput(i);
   }
+  if(kind(node)==='VP_Bool'){
+    // The DOM switch edits the serialized value; the independent slot stays visible in both renderers.
+    const w=node.widgets?.find(w=>w.name==='value');
+    if(w)w.hidden=true;
+    const slot=node.inputs?.find(slot=>slot.name==='value')??node.addInput('value','BOOLEAN');
+    if(slot)delete slot.widget;
+  }
   return connected.reverse();
 }
 export function refreshNode(node){node.__psUI?.refresh();}
@@ -43,7 +50,7 @@ export function installNode(node,app,api=app.api){
   installStyle();
   node.color='#24364b';node.bgcolor='#151e28';node.boxcolor='#65c9e7';
   const state=/** @type {import('../types/editor.js').NodeUIState} */ ({composing:false,graphError:'',error:'',image:null,url:null,previewKind:null,scroll:0,
-    hover:null,pressed:null,layout:null,textCache:null,disabled:false,refresh:()=>{}});
+    hover:null,pressed:null,layout:null,textCache:null,disabled:false,previewSize:null,previewTag:null,refresh:()=>{}});
   Object.defineProperty(node,'__psUI',{value:state,configurable:true});
   const resources=new ResourceScope(()=>!!node.graph&&(node.graph.rootGraph||node.graph)===root(app));
   state.resources=resources;
@@ -74,16 +81,19 @@ export function installNode(node,app,api=app.api){
   let previewError='';
   state.loadPreview=async(loader,previewKind='local',fallbackURL=null)=>{
     const operation=resources.start('preview');
-    if(!operation.current())return;
-    if(!fallbackURL){
-      revoke();state.image=null;node.imgs=[];if(previewElement)previewElement.style.display='none';state.previewKind=null;state.refresh();
-    }
+    if(!operation.current())return false;
     let ownedURL=null;
     try{
       const media=await loader(operation.signal);
-      if(!operation.current())return;
-      let url=media instanceof Blob?(ownedURL=URL.createObjectURL(media)):media;
-      if(!url){revoke();state.image=null;node.imgs=[];state.previewKind=null;state.refresh();return;}
+      if(!operation.current())return false;
+      const frame=media&&typeof media==='object'&&!(media instanceof Blob)?media:null;
+      const content=frame?frame.blob:typeof media==='string'||media instanceof Blob?media:null;
+      if(!content)return false;
+      if(frame?.tag&&frame.tag===state.previewTag){
+        if(state.error===previewError&&previewError){state.error="";previewError="";state.refresh();}
+        return true;
+      }
+      let url=content instanceof Blob?(ownedURL=URL.createObjectURL(content)):content;
       const image=new Image();
       const cancel=()=>{image.removeAttribute('src');};
       operation.signal.addEventListener('abort',cancel,{once:true});
@@ -98,16 +108,21 @@ export function installNode(node,app,api=app.api){
           await image.decode();
         }
       }finally{operation.signal.removeEventListener('abort',cancel);}
-      if(!operation.current())return;
-      revoke();state.url=ownedURL;ownedURL=null;state.image=image;state.previewKind=previewKind;
+      if(!operation.current())return false;
+      const previousURL=state.url;
+      state.url=ownedURL;ownedURL=null;state.image=image;state.previewKind=previewKind;
+      state.previewSize=frame?.size??null;state.previewTag=frame?.tag??null;
       if(previewElement){previewElement.src=url;previewElement.style.display='block';}
+      if(previousURL)URL.revokeObjectURL(previousURL);
       if(state.error===previewError)state.error="";previewError="";state.refresh();
+      return true;
     }catch(error){
-      if(operation.current()&&!operation.signal.aborted){revoke();state.image=null;state.previewKind=null;previewError=t('Preview failed: {reason}',{reason:safeErrorText(error.message)||t('No safe preview error detail was provided')});report(previewError);}
+      if(operation.current()&&!operation.signal.aborted){previewError=t('Preview failed: {reason}',{reason:safeErrorText(error.message)||t('No safe preview error detail was provided')});report(previewError);}
+      return false;
     }finally{if(ownedURL)URL.revokeObjectURL(ownedURL);}
   };
   state.showPreview=(url,fallbackURL=null)=>{
-    if(!url){panel?.clear();resources.cancel('preview');revoke();state.image=null;node.imgs=[];if(previewElement){previewElement.removeAttribute('src');previewElement.style.display='none';}state.previewKind=null;state.refresh();return Promise.resolve();}
+    if(!url){panel?.clear();resources.cancel('preview');revoke();state.image=null;state.previewSize=null;state.previewTag=null;node.imgs=[];if(previewElement){previewElement.removeAttribute('src');previewElement.style.display='none';}state.previewKind=null;state.refresh();return Promise.resolve(false);}
     return state.loadPreview(async()=>url,'local',fallbackURL);
   };
   const viewURL=({filename,subfolder='',type})=>api.apiURL('/view')+'?'+new URLSearchParams({filename,subfolder,type});
@@ -116,7 +131,7 @@ export function installNode(node,app,api=app.api){
     return viewURL({filename,subfolder:path.join('/'),type:'input'});
   };
   state.previewFile=()=>{
-    if(type!=='VP_Image'||value(node,'request_id'))return;
+    if(!isImageType(type)||value(node,'request_id')||state.previewKind==='business')return;
     const file=value(node,'file_name');
     state.showPreview(file?inputPreviewURL(file):null);
   };
@@ -137,11 +152,6 @@ export function installNode(node,app,api=app.api){
       if(!operation.current()||!canUpload())return;
       if(typeof data.name!=='string'||!data.name)throw new Error(t("The upload returned an invalid file name"));
       const uploaded=[data.subfolder,data.name].filter(Boolean).join('/');
-      for(const peer of graphNodes(root(app)).filter(n=>kind(n)==='VP_Image')) {
-        const fileWidget=peer.widgets?.find(w=>w.name==='file_name');
-        if(Array.isArray(fileWidget?.options?.values)&&!fileWidget.options.values.includes(uploaded))
-          fileWidget.options.values.push(uploaded);
-      }
       state.change({file_name:uploaded,selection_file:'',request_id:''},true);
       state.previewFile();
     }catch(error){if(operation.current())report(error.message);}
@@ -154,7 +164,7 @@ export function installNode(node,app,api=app.api){
     };
     picker.click();
   };
-  if(type==='VP_Image'){
+  if(isImageType(type)){
     const imageType=/^image\/(png|jpeg|webp)$/i;
     const imageName=/\.(png|jpe?g|webp)$/i;
     /** @param {DragEvent} event */
@@ -184,7 +194,7 @@ export function installNode(node,app,api=app.api){
         state.change({[w.name]:next,...(type==='VP_Seed'&&w.name==='value'?{mode:'fixed'}:{})},definition);
         previous=w.value;
         original?.call(this,w.value,...args);
-        if(type==='VP_Image')state.previewFile();
+        if(isImageType(type))state.previewFile();
       }catch(error){report(error.message);}finally{busy=false;}
     };
     // Remember remote updates as well as local edits for native callback ordering.
@@ -200,7 +210,7 @@ export function installNode(node,app,api=app.api){
   // The host background handler creates a second image-preview widget from
   // nodeOutputs asynchronously. These nodes already own a DOM media surface.
   // Keep execution outputs intact; replace only that default preview renderer.
-  const media=type==='VP_Image'||type==='VP_SendToPS';
+  const media=isImageType(type)||type==='VP_SendToPS';
   if(media){node.onDrawBackground=null;node.hideOutputImages=true;}
   const resetLayout=()=>{
     // Older canvas layouts serialized absolute socket positions and widget offsets.
@@ -213,9 +223,14 @@ export function installNode(node,app,api=app.api){
   };
   resetLayout();
   const oldConfigure=node.onConfigure,oldRemoved=node.onRemoved,oldExecuted=node.onExecuted;
+  const slotHeight=()=>Math.max(node.inputs?.length||0,node.outputs?.length||0,1)*20+18;
   node.computeSize=function(...args){
-    const rows=Math.max(this.inputs?.length||0,this.outputs?.length||0,1);
-    return [panel.width,panel.height+rows*20+18];
+    return [panel.width,panel.height+slotHeight()];
+  };
+  const clampMediaSize=()=>{
+    const [minWidth,minHeight]=node.computeSize();
+    const [width,height]=node.size;
+    if(width<minWidth||height<minHeight)node.setSize([Math.max(width,minWidth),Math.max(height,minHeight)]);
   };
   node.onConfigure=function(...args){
     state.closeMenu?.();editorFor(app).cancelNode(this);resources.invalidate();oldConfigure?.apply(this,args);
@@ -223,8 +238,7 @@ export function installNode(node,app,api=app.api){
     // Full graph loads reconcile after all link endpoints have been restored.
     if(!app.configuringGraph)state.syncInputs();
     resetLayout();
-    // Undo restores saved media geometry before the asynchronous image reload.
-    if(media)panel.restoreMediaSize();
+    if(media)clampMediaSize();
     else {
       const minimum=this.computeSize();
       this.setSize([Math.max(this.size[0],minimum[0]),minimum[1]]);
@@ -240,12 +254,12 @@ export function installNode(node,app,api=app.api){
       panel.setResults(output.images.map(file=>viewURL(file)));
     }
     if(type==='VP_Seed'&&output?.actual_seed?.length)commitChange(this,{value:output.actual_seed[0]},{source:'execution'});
-    if(type==='VP_Image'&&output?.ps_preview&&!value(this,'request_id')&&output.ps_preview_file?.[0]===value(this,'file_name'))
+    if(isImageType(type)&&output?.ps_preview&&!value(this,'request_id')&&output.ps_preview_file?.[0]===value(this,'file_name'))
       state.showPreview(output.ps_preview[0]?viewURL(output.ps_preview[0]):null,
         output.ps_preview_file[0]?inputPreviewURL(output.ps_preview_file[0]):null);
   };
   const resized=node.onResize;
-  if(media)node.onResize=function(...args){resized?.apply(this,args);panel.fitMedia();};
-  const minimum=node.computeSize();node.setSize([minimum[0],minimum[1]]);
+  if(media)node.onResize=function(...args){clampMediaSize();resized?.apply(this,args);};
+  node.setSize([panel.initialSize[0],panel.initialSize[1]+slotHeight()]);
   state.refresh();
 }

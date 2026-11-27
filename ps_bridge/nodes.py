@@ -1,6 +1,6 @@
-"""Only the six current contract-3 node IDs are exported; no legacy aliases."""
-from .parameter_nodes import VPSeed, VPSlider, VPPrompt, VPBatch
-from .media_nodes import VPImage
+"""Registered contract-3 nodes, including the original five-port image schema."""
+from .parameter_nodes import VPSeed, VPSlider, VPSliderFloat, VPSliderInt, VPPrompt, VPBatch, VPBool, VPResolution, VPResolutionString
+from .media_nodes import VPImage, VPImageV2
 from .output_nodes import VPSendToPS
 
-NODE_CLASSES = [VPImage, VPSeed, VPSlider, VPPrompt, VPBatch, VPSendToPS]
+NODE_CLASSES = [VPImageV2, VPImage, VPSeed, VPSlider, VPSliderFloat, VPSliderInt, VPPrompt, VPBatch, VPBool, VPResolution, VPResolutionString, VPSendToPS]

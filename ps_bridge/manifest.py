@@ -4,8 +4,8 @@ import copy
 import posixpath
 from .errors import BridgeError, require
 from .json_codec import loads, digest, byte_digest, canonical_bytes
-from .parameters import configured_fields, normalize, validate_source, identifier
-from .protocol import NODE_CATALOG, PARAMETER_NODES, RUNTIME_NODES, PROVIDERS, SLOTS, LEGACY_NODES, BRIDGE_MAX_RESULTS
+from .parameters import configured_fields, normalize, validate_source, identifier, is_output_link
+from .protocol import SLIDER_NODES, NODE_CATALOG, PARAMETER_NODES, IMAGE_NODES, RUNTIME_NODES, PROVIDERS, SLOTS, LEGACY_NODES, BRIDGE_MAX_RESULTS
 from .schemas import validate_shape
 
 ENV_FIELDS = {"comfyCoreVersion", "comfyCoreCommit", "comfyFrontendVersion", "bridgePackageVersion",
@@ -40,7 +40,6 @@ def ui_bytes(ui):
 
 def validate_ui(ui):
     require(isinstance(ui, dict) and isinstance(ui.get("nodes"), list), "MANIFEST_INVALID", "Expected UI workflow nodes")
-    counts = {}
     # Walk exported subgraphs as well as the main canvas.
     def walk(value):
         if isinstance(value, dict):
@@ -48,43 +47,28 @@ def validate_ui(ui):
                 kind = value["type"]
                 require(kind not in LEGACY_NODES,
                         "LEGACY_WORKFLOW_UNSUPPORTED", "Legacy node in UI source")
-                counts[kind] = counts.get(kind, 0) + 1
+                if kind in IMAGE_NODES:
+                    widgets = value.get("widgets_values", [])
+                    named = value.get("widgets_values_named", {})
+                    slot = named.get("slot") if isinstance(named, dict) else None
+                    if slot is None and isinstance(widgets, list) and widgets:
+                        slot = widgets[0]
+                    require(isinstance(slot, str) and slot in SLOTS, "BINDING_INVALID", "Invalid UI image name")
             for item in value.values():
                 walk(item)
         elif isinstance(value, list):
             for item in value:
                 walk(item)
     walk(ui)
-    slots = []
-    def images(value):
-        if isinstance(value, dict):
-            if value.get("type") == "VP_Image" and "id" in value:
-                widgets = value.get("widgets_values", [])
-                named = value.get("widgets_values_named", {})
-                slot = named.get("slot") if isinstance(named, dict) else None
-                if slot is None and isinstance(widgets, list) and widgets:
-                    slot = widgets[0]
-                require(isinstance(slot, str) and slot in SLOTS, "BINDING_INVALID", "Invalid UI image name")
-                slots.append(slot)
-            for item in value.values():
-                images(item)
-        elif isinstance(value, list):
-            for item in value:
-                images(item)
-    images(ui)
 
 
 def validate_node_uniqueness(prompt):
-    counts, slots = {}, set()
     for node_id, node in prompt.items():
         kind = node.get("class_type")
-        counts[kind] = counts.get(kind, 0) + 1
         require(kind not in LEGACY_NODES, "LEGACY_WORKFLOW_UNSUPPORTED", "Recreate retired bridge nodes", nodeId=str(node_id))
-        if kind == "VP_Image":
+        if kind in IMAGE_NODES:
             slot = node["inputs"].get("slot")
             require(slot in SLOTS, "BINDING_INVALID", "Image slot must be main or ref1 through ref5", nodeId=str(node_id), field="slot", inputName="slot")
-
-            slots.add(slot)
 
 def parameter_targets(parameter):
     return [parameter["target"], *parameter.get("additionalTargets", [])]
@@ -92,7 +76,7 @@ def parameter_targets(parameter):
 
 def definition_object(manifest, prompt):
     definition = {k: copy.deepcopy(v) for k, v in manifest.items()
-                  if k not in {"definitionSha256", "apiSha256", "uiFile", "uiSha256", "apiFile", "name"}}
+                  if k not in {"definitionSha256", "apiSha256", "uiFile", "uiSha256", "apiFile", "name", "inactiveInputNodeIds"}}
     api = copy.deepcopy(prompt)
     for node in api.values():
         node.pop("_meta", None)
@@ -131,8 +115,12 @@ def _bridge_node_info(kind):
     optional = {"alpha"} if kind == "VP_SendToPS" else set()
     return {n: (t, {}) for n, t in item["inputs"].items()}, set(item["inputs"]) - optional, [o["type"] for o in item["outputs"]]
 
-def _link(value):
-    return isinstance(value, list) and len(value) == 2 and isinstance(value[0], str) and type(value[1]) is int
+def inactive_input_nodes(prompt):
+    """A bridge input is exposed when any consumer uses one of its outputs."""
+    linked = {link[0] for node in prompt.values() for link in node["inputs"].values() if is_output_link(link)}
+    return sorted(node_id for node_id, node in prompt.items()
+                  if node["class_type"] in (*PARAMETER_NODES, *IMAGE_NODES) and node_id not in linked)
+
 
 def _compatible(output, expected):
     if output == "*" or expected == "*":
@@ -150,7 +138,7 @@ def validate(manifest, raw_api, *, installed=None, ui=None, published=True, prof
     required = {"manifestVersion", "contractVersion", "featureId", "workflowId", "workflowVersion", "name", "providerId",
                 "apiFile", "apiSha256", "definitionSha256", "parameters", "images", "selection", "results", "runtimeTargets",
                 "limits", "dependencies"}
-    require(required <= set(manifest) and not set(manifest) - required - {"uiFile", "uiSha256"},
+    require(required <= set(manifest) and not set(manifest) - required - {"uiFile", "uiSha256", "inactiveInputNodeIds"},
             "MANIFEST_INVALID", "Manifest fields do not match contract 3")
     require(manifest["manifestVersion"] == 1 and manifest["contractVersion"] == 3,
             "CONTRACT_UNSUPPORTED", "Expected manifest 1 / contract 3")
@@ -168,6 +156,8 @@ def validate(manifest, raw_api, *, installed=None, ui=None, published=True, prof
     require(isinstance(raw, bytes) and byte_digest(raw) == manifest["apiSha256"],
             "MANIFEST_INVALID", "API byte digest mismatch", field="apiSha256")
     prompt = api_prompt(raw)
+    if "inactiveInputNodeIds" in manifest:
+        require(manifest["inactiveInputNodeIds"] == inactive_input_nodes(prompt), "BINDING_INVALID", "Input connectivity differs from API links")
     if ui is not None:
         raw_ui = ui_bytes(ui)
         validate_ui(loads(raw_ui))
@@ -191,14 +181,14 @@ def validate(manifest, raw_api, *, installed=None, ui=None, published=True, prof
         for name, value in node["inputs"].items():
             spec = accepted[name]
             expected, options = spec[0], spec[1] if len(spec) > 1 else {}
-            if _link(value):
+            if is_output_link(value):
                 source, index = value
                 require(source in prompt and index >= 0, "BINDING_INVALID", "Invalid output link", field=f"{node_id}.{name}")
                 # ComfyUI owns dynamic and third-party output schemas.
                 if source in info:
                     require(index < len(info[source][2]), "BINDING_INVALID", "Invalid output link", field=f"{node_id}.{name}")
                     require(_compatible(info[source][2][index], expected), "BINDING_INVALID", "Linked types are incompatible", field=f"{node_id}.{name}")
-                require(not (node["class_type"] in PARAMETER_NODES or
+                require((node["class_type"] == "VP_Bool" and name == "value") or not (node["class_type"] in PARAMETER_NODES or
                              node["class_type"] in RUNTIME_NODES and expected not in {"IMAGE", "MASK"}),
                         "BINDING_INVALID", "Editable scalar inputs must be literals", field=f"{node_id}.{name}")
             elif isinstance(expected, str) and expected in {"IMAGE", "MASK", "MODEL", "CLIP", "VAE", "LATENT"}:
@@ -267,22 +257,21 @@ def validate(manifest, raw_api, *, installed=None, ui=None, published=True, prof
     for image in manifest["images"]:
         require(isinstance(image, dict) and set(image) == {"slot", "nodeId", "required"}, "MANIFEST_INVALID", "Invalid image binding")
         node_id, slot = image["nodeId"], image["slot"]
-        require(node_id in prompt and prompt[node_id]["class_type"] == "VP_Image" and node_id not in image_nodes,
+        require(node_id in prompt and prompt[node_id]["class_type"] in IMAGE_NODES and node_id not in image_nodes,
                 "BINDING_INVALID", "Image must bind a unique VP_Image")
         require(slot in SLOTS and type(image["required"]) is bool and (slot != "main" or image["required"]),
                 "MANIFEST_INVALID", "Invalid image slot or required flag")
         inputs = prompt[node_id]["inputs"]
         require(inputs["slot"] == slot and inputs["required"] == image["required"], "BINDING_INVALID", "Image binding differs from node")
         image_nodes.add(node_id); image_slots.add(slot)
-    require(image_nodes == {k for k, n in prompt.items() if n["class_type"] == "VP_Image"}, "BINDING_INVALID", "Undeclared image node")
-    refs = sorted(int(slot[3:]) for slot in image_slots if slot.startswith("ref"))
-    require(refs == list(range(1, len(refs) + 1)), "MANIFEST_INVALID", "Reference slots must be contiguous")
+    require(image_nodes == {k for k, n in prompt.items() if n["class_type"] in IMAGE_NODES}, "BINDING_INVALID", "Undeclared image node")
+    refs = image_slots - {"main"}
     selection = manifest["selection"]
     require(isinstance(selection, dict) and set(selection) == {"nodeId", "missingPolicy"} and selection["missingPolicy"] in {"full", "empty", "error"},
             "MANIFEST_INVALID", "Invalid selection policy")
-    masks = {k for k, n in prompt.items() if n["class_type"] == "VP_Image" and n["inputs"]["slot"] == "main"}
+    masks = {k for k, n in prompt.items() if n["class_type"] in IMAGE_NODES and n["inputs"]["slot"] == "main"}
     require((selection["nodeId"] in masks if masks else selection["nodeId"] is None), "BINDING_INVALID", "Mask binding mismatch")
-    require(selection["missingPolicy"] == "full", "BINDING_INVALID", "Six-node images use optional selection with full-image fallback")
+    require(selection["missingPolicy"] == "full", "BINDING_INVALID", "Unknown bridge selection policy")
     expected_runtime = {(node_id, name): ("runId" if name == "request_id" else "empty")
                         for node_id, node in prompt.items() if node["class_type"] in RUNTIME_NODES
                         for name in ("request_id", "file_name", "selection_file") if name in NODE_CATALOG[node["class_type"]]["inputs"]}
@@ -351,18 +340,27 @@ def candidate(raw_api, metadata, *, installed=None, ui=None):
             if kind == "VP_SendToPS" and "images" not in node["inputs"]:
                 raise BridgeError("DRAFT_PENDING", "请连接 Send to PS 的图像输入")
             require(required <= set(node["inputs"]) <= declared, "BINDING_INVALID",
-                    "Inputs do not match the six-node format; recreate retired layouts", field=node_id)
+                    "Inputs do not match the registered bridge node", field=node_id)
     require(isinstance(metadata, dict), "MANIFEST_INVALID", "Export metadata is required")
     if ui is not None:
         ui = loads(ui_bytes(ui))
         validate_ui(ui)
     params, images, results, runtime = [], [], [], []
+    switch_ids, switch_sources = set(), set()
     selection = {"nodeId": None, "missingPolicy": "full"}
     for node_id, node in prompt.items():
         kind, inputs = node["class_type"], node["inputs"]
         for name, _, schema in configured_fields(kind, inputs):
             source = schema.get("source", {"kind": "canonical" if kind == "VP_Seed" else "parameter",
                                            "key": "seed" if kind == "VP_Seed" else schema["paramId"]})
+            if kind == "VP_Bool":
+                if schema["paramId"] in switch_ids or source["key"] in switch_sources:
+                    key = "switch-copy-" + digest(node_id)
+                    schema["paramId"] = inputs["param_id"] = key
+                    source = schema["source"] = {"kind": "parameter", "key": key}
+                    inputs["source_json"] = canonical_bytes(source).decode("utf-8")
+                switch_ids.add(schema["paramId"])
+                switch_sources.add(source["key"])
             param = {**schema, "source": source, "target": {"nodeId": node_id, "inputName": name}}
             if kind == "VP_Seed":
                 param["modeTarget"] = {"nodeId": node_id, "inputName": "mode"}
@@ -374,12 +372,12 @@ def candidate(raw_api, metadata, *, installed=None, ui=None):
                         "BINDING_INVALID", "Shared source has incompatible node types")
                 shared.setdefault("additionalTargets", []).append(param["target"])
                 for field in ("min", "max", "step"):
-                    if field in shared and kind == "VP_Slider":
+                    if field in shared and kind in SLIDER_NODES:
                         inputs[field] = shared[field]
                 inputs[name] = shared["default"]
                 if kind == "VP_Seed":
                     inputs["mode"] = shared["defaultMode"]
-        if kind == "VP_Image":
+        if kind in IMAGE_NODES:
             images.append({"nodeId": node_id, "slot": inputs["slot"], "required": inputs["required"]})
             if inputs["slot"] == "main":
                 selection = {"nodeId": node_id, "missingPolicy": "full"}
@@ -406,6 +404,9 @@ def candidate(raw_api, metadata, *, installed=None, ui=None):
                 "dependencies": {"classTypes": list(dict.fromkeys(n["class_type"] for n in prompt.values())),
                                  "nodePackages": [{"id": "comfyui-ps-bridge-nodes", "contractVersion": 3}],
                                  "verifiedEnvironments": metadata.get("verifiedEnvironments", [])}}
+    inactive = inactive_input_nodes(prompt)
+    if inactive:
+        manifest["inactiveInputNodeIds"] = inactive
     if ui is not None:
         ui_raw = (json.dumps(ui, ensure_ascii=False, indent=2, allow_nan=False) + "\n").encode("utf-8")
         manifest.update(uiFile="workflow.ui.json", uiSha256=byte_digest(ui_raw))

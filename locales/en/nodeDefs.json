@@ -93,7 +93,10 @@
     },
     "outputs": {
       "0": {
-        "name": "value"
+        "name": "FLOAT"
+      },
+      "1": {
+        "name": "INT"
       }
     }
   },
@@ -140,7 +143,7 @@
     "display_name": "Send to PS",
     "inputs": {
       "images": {
-        "name": "RGB"
+        "name": "RGB / RGBA"
       },
       "alpha": {
         "name": "ALPHA"
@@ -161,6 +164,182 @@
       },
       "1": {
         "name": "ALPHA"
+      }
+    }
+  },
+  "VP_ImageV2": {
+    "display_name": "PS Images",
+    "inputs": {
+      "slot": {
+        "name": "Image Name",
+        "options": {
+          "main": "main",
+          "ref1": "IMG2",
+          "ref2": "IMG3",
+          "ref3": "IMG4",
+          "ref4": "IMG5",
+          "ref5": "IMG6"
+        }
+      },
+      "required": {
+        "name": "Required"
+      },
+      "file_name": {
+        "name": "Image file"
+      },
+      "selection_file": {
+        "name": "Selection file"
+      },
+      "request_id": {
+        "name": "Request ID"
+      }
+    },
+    "outputs": {
+      "0": {
+        "name": "RGB"
+      },
+      "1": {
+        "name": "RGBA"
+      },
+      "2": {
+        "name": "ALPHA"
+      },
+      "3": {
+        "name": "MASK"
+      },
+      "4": {
+        "name": "width"
+      },
+      "5": {
+        "name": "height"
+      }
+    }
+  },
+  "VP_Bool": {
+    "display_name": "PS Bool",
+    "inputs": {
+      "value": {
+        "name": "Value"
+      },
+      "param_id": {
+        "name": "Parameter ID"
+      },
+      "label": {
+        "name": "Label"
+      },
+      "source_json": {
+        "name": "Source JSON"
+      }
+    },
+    "outputs": {
+      "0": {
+        "name": "BOOLEAN"
+      }
+    }
+  },
+  "VP_Resolution": {
+    "display_name": "PS Resolution",
+    "inputs": {
+      "value": {
+        "name": "Tier"
+      },
+      "value_1k": {
+        "name": "1K"
+      },
+      "value_2k": {
+        "name": "2K"
+      },
+      "value_4k": {
+        "name": "4K"
+      }
+    },
+    "outputs": {
+      "0": {
+        "name": "INT"
+      }
+    }
+  },
+  "VP_ResolutionString": {
+    "display_name": "PS Resolution",
+    "inputs": {
+      "value": {
+        "name": "Tier"
+      },
+      "value_1k": {
+        "name": "1K"
+      },
+      "value_2k": {
+        "name": "2K"
+      },
+      "value_4k": {
+        "name": "4K"
+      }
+    },
+    "outputs": {
+      "0": {
+        "name": "STRING"
+      }
+    }
+  },
+  "VP_SliderFloat": {
+    "display_name": "PS Slider",
+    "inputs": {
+      "value": {
+        "name": "Value"
+      },
+      "min": {
+        "name": "MIN"
+      },
+      "max": {
+        "name": "MAX"
+      },
+      "step": {
+        "name": "STEP"
+      },
+      "param_id": {
+        "name": "Parameter ID"
+      },
+      "label": {
+        "name": "Label"
+      },
+      "source_json": {
+        "name": "Source JSON"
+      }
+    },
+    "outputs": {
+      "0": {
+        "name": "FLOAT"
+      }
+    }
+  },
+  "VP_SliderInt": {
+    "display_name": "PS Slider",
+    "inputs": {
+      "value": {
+        "name": "Value"
+      },
+      "min": {
+        "name": "MIN"
+      },
+      "max": {
+        "name": "MAX"
+      },
+      "step": {
+        "name": "STEP"
+      },
+      "param_id": {
+        "name": "Parameter ID"
+      },
+      "label": {
+        "name": "Label"
+      },
+      "source_json": {
+        "name": "Source JSON"
+      }
+    },
+    "outputs": {
+      "0": {
+        "name": "INT"
       }
     }
   }

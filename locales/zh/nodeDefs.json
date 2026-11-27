@@ -93,7 +93,10 @@
     },
     "outputs": {
       "0": {
-        "name": "数值"
+        "name": "FLOAT"
+      },
+      "1": {
+        "name": "INT"
       }
     }
   },
@@ -140,7 +143,7 @@
     "display_name": "发送到 PS",
     "inputs": {
       "images": {
-        "name": "RGB"
+        "name": "RGB / RGBA"
       },
       "alpha": {
         "name": "ALPHA"
@@ -161,6 +164,182 @@
       },
       "1": {
         "name": "ALPHA"
+      }
+    }
+  },
+  "VP_ImageV2": {
+    "display_name": "PS 图像",
+    "inputs": {
+      "slot": {
+        "name": "图像名称",
+        "options": {
+          "main": "主图",
+          "ref1": "图像 2",
+          "ref2": "图像 3",
+          "ref3": "图像 4",
+          "ref4": "图像 5",
+          "ref5": "图像 6"
+        }
+      },
+      "required": {
+        "name": "必需"
+      },
+      "file_name": {
+        "name": "图像文件"
+      },
+      "selection_file": {
+        "name": "选区文件"
+      },
+      "request_id": {
+        "name": "请求 ID"
+      }
+    },
+    "outputs": {
+      "0": {
+        "name": "RGB"
+      },
+      "1": {
+        "name": "RGBA"
+      },
+      "2": {
+        "name": "ALPHA"
+      },
+      "3": {
+        "name": "MASK"
+      },
+      "4": {
+        "name": "宽度"
+      },
+      "5": {
+        "name": "高度"
+      }
+    }
+  },
+  "VP_Bool": {
+    "display_name": "PS 布尔",
+    "inputs": {
+      "value": {
+        "name": "数值"
+      },
+      "param_id": {
+        "name": "参数 ID"
+      },
+      "label": {
+        "name": "标签"
+      },
+      "source_json": {
+        "name": "来源 JSON"
+      }
+    },
+    "outputs": {
+      "0": {
+        "name": "BOOLEAN"
+      }
+    }
+  },
+  "VP_Resolution": {
+    "display_name": "PS 分辨率",
+    "inputs": {
+      "value": {
+        "name": "档位"
+      },
+      "value_1k": {
+        "name": "1K"
+      },
+      "value_2k": {
+        "name": "2K"
+      },
+      "value_4k": {
+        "name": "4K"
+      }
+    },
+    "outputs": {
+      "0": {
+        "name": "INT"
+      }
+    }
+  },
+  "VP_ResolutionString": {
+    "display_name": "PS 分辨率",
+    "inputs": {
+      "value": {
+        "name": "档位"
+      },
+      "value_1k": {
+        "name": "1K"
+      },
+      "value_2k": {
+        "name": "2K"
+      },
+      "value_4k": {
+        "name": "4K"
+      }
+    },
+    "outputs": {
+      "0": {
+        "name": "STRING"
+      }
+    }
+  },
+  "VP_SliderFloat": {
+    "display_name": "PS 滑块",
+    "inputs": {
+      "value": {
+        "name": "数值"
+      },
+      "min": {
+        "name": "最小值"
+      },
+      "max": {
+        "name": "最大值"
+      },
+      "step": {
+        "name": "步长"
+      },
+      "param_id": {
+        "name": "参数 ID"
+      },
+      "label": {
+        "name": "标签"
+      },
+      "source_json": {
+        "name": "来源 JSON"
+      }
+    },
+    "outputs": {
+      "0": {
+        "name": "FLOAT"
+      }
+    }
+  },
+  "VP_SliderInt": {
+    "display_name": "PS 滑块",
+    "inputs": {
+      "value": {
+        "name": "数值"
+      },
+      "min": {
+        "name": "最小值"
+      },
+      "max": {
+        "name": "最大值"
+      },
+      "step": {
+        "name": "步长"
+      },
+      "param_id": {
+        "name": "参数 ID"
+      },
+      "label": {
+        "name": "标签"
+      },
+      "source_json": {
+        "name": "来源 JSON"
+      }
+    },
+    "outputs": {
+      "0": {
+        "name": "INT"
       }
     }
   }

@@ -1,6 +1,6 @@
 import {t} from "./i18n.js";
 import {responseError, requestError, socketClosed, waitForSocket} from './transport_errors.js';
-import { parameterChange } from "./node_bindings.js";
+import { parameterChange, CATALOG_SHA256 } from "./node_bindings.js";
 import { EditorPipelinePreview } from "./editor_pipeline.js";
 import { EditorExecutionClient } from "./editor_execution.js";
 export const stable = value => JSON.stringify(value, (_, v) => v && !Array.isArray(v) && typeof v === "object"
@@ -62,8 +62,8 @@ export class ParameterSyncClient {
       if(health.testModeVersion!==3) {
         this.socket.close();throw new Error(t("Test mode requires version 3 on both ends. Update and restart the bridge"));
       }
-      if(!health.nodeCatalog?.VP_Prompt || !health.nodeCatalog?.VP_Batch || health.nodeCatalog?.VP_Mask) {
-        this.socket.close();throw new Error(t("Update and restart ComfyUI; the server does not support the six-node contract"));
+      if(health.nodeCatalogSha256!==CATALOG_SHA256) {
+        this.socket.close();throw new Error(t("Node catalogs differ. Update both bridge components and reload ComfyUI."));
       }
       this.changed(t("Connected, unattached"));
     })().finally(()=>this.connection=null);

@@ -1,6 +1,7 @@
-import {kind,value,SLOTS,randomSeed} from './node_bindings.js';
+import {isImageType,kind,value,SLOTS,randomSeed,RESOLUTION_TIERS,RESOLUTION_TYPES,SLIDER_TYPES} from './node_bindings.js';
 import {beginGesture} from './node_state.js';
 import {t} from './i18n.js';
+import {changeOutputType} from './resolution_widget.js';
 
 /** One DOM surface, with all durable values owned by the original widgets. */
 export function installPanel(node,state,app,upload) {
@@ -15,14 +16,27 @@ export function installPanel(node,state,app,upload) {
 .dom-widget:has(.ps-bridge-panel.media),.lg-node-widget:has(.ps-bridge-panel.media),.ps-bridge-panel.media{pointer-events:none!important}
 .ps-bridge-panel.media button,.ps-bridge-panel.media select{pointer-events:auto}
 .ps-bridge-panel.media img{user-select:none;-webkit-user-drag:none}
-.ps-bridge-image .preview{position:relative}
-.ps-bridge-image .preview img{position:absolute;inset:0;margin:auto}
+.ps-bridge-panel.media .preview{position:relative}
+.ps-bridge-panel.media .preview img{position:absolute;inset:0;margin:auto}
 .ps-bridge-image .foot{min-height:1.4em}
+.ps-bridge-panel .type-switch{align-self:flex-end;display:flex;gap:2px;padding:2px;border-radius:7px;background:#121b24}
+.ps-bridge-panel .type-switch button{padding:3px 12px;border:0;border-radius:5px;background:transparent;color:#a6b8c8}
+.ps-bridge-panel .type-switch button.active{background:#31546a;color:#fff}
+.ps-bridge-panel .tier-row button{flex:0 0 52px}.ps-bridge-panel .tier-row input{flex:1;min-width:0}
+.ps-bridge-panel.bool-panel{padding:4px 14px 8px}
+.ps-bridge-panel.bool-panel .panel{padding:0;border:0;background:none;justify-content:center;gap:2px}
+.ps-bridge-panel .bool-row{display:flex;align-items:center;gap:12px;min-height:42px}
+.ps-bridge-panel .bool-row .bool-name{flex:1;min-width:0;padding:4px 2px;text-align:left;font-size:20px;font-weight:650;line-height:1.3;color:#ebf3fa;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;background:none;border:0;cursor:text}
+.ps-bridge-panel .bool-row input{flex:1}
+.ps-bridge-panel .bool-row .bool-toggle{flex:none;width:64px;height:32px;border-radius:16px;padding:3px;background:#48596a;border:1px solid #718295;display:flex;align-items:center}
+.ps-bridge-panel .bool-toggle::after{content:'';width:24px;height:24px;background:#fff;border-radius:50%;box-shadow:0 1px 3px #0005}
+.ps-bridge-panel .bool-row .bool-toggle[aria-checked="true"]{background:#1583af;border-color:#65c9e7;justify-content:flex-end}
+.ps-bridge-panel .bool-linked{font-size:13px;color:#a6c8da}
 .ps-bridge-panel button:disabled,.ps-bridge-panel input:disabled,.ps-bridge-panel select:disabled,.ps-bridge-panel textarea:disabled{opacity:.55;cursor:default}`;
     document.head.append(css);
   }
-  const type=kind(node),media=['VP_Image','VP_SendToPS'].includes(type);
-  const element=document.createElement('div');element.className='ps-bridge-panel'+(media?' media':'')+(type==='VP_Image'?' ps-bridge-image':'');
+  const type=kind(node),media=isImageType(type)||type==='VP_SendToPS';
+  const element=document.createElement('div');element.className='ps-bridge-panel'+(media?' media':'')+(isImageType(type)?' ps-bridge-image':'');
   const panel=document.createElement('div');panel.className='panel';element.append(panel);
   const abort=new AbortController(),listen=(el,event,fn)=>el.addEventListener(event,fn,{signal:abort.signal});
   const row=()=>{const el=document.createElement('div');el.className='row';panel.append(el);return el;};
@@ -33,17 +47,75 @@ export function installPanel(node,state,app,upload) {
   const input=(parent,name,field,number=false)=>{
     const el=document.createElement('input');el.type=number?'number':'text';el.setAttribute('aria-label',t(name));parent.append(el);controls.push(el);
     listen(el,'focus',start);listen(el,'blur',()=>{end();state.refresh();});
-    const commit=()=>{if(number&&(el.value===''||!Number.isFinite(Number(el.value))))return;change({[field]:number?Number(el.value):el.value,...(type==='VP_Seed'&&field==='value'?{mode:'fixed'}:{})},['min','max','step'].includes(field));};
+    const commit=()=>{if(number&&(el.value===''||!Number.isFinite(Number(el.value))))return;change({[field]:number?Number(el.value):el.value,...(type==='VP_Seed'&&field==='value'?{mode:'fixed'}:{})},['min','max','step','label'].includes(field)||field.startsWith('value_'));};
     listen(el,'input',commit);listen(el,'change',commit);
     renderers.push(()=>{if(document.activeElement!==el)el.value=String(value(node,field)??'');});return el;
   };
   const button=(parent,label,action)=>{const el=document.createElement('button');el.type='button';el.textContent=t(label);parent.append(el);controls.push(el);listen(el,'click',action);return el;};
+  if(type==='VP_Bool'){
+    element.classList.add('bool-panel');
+    const fields=row();fields.className='bool-row';
+    const name=document.createElement('button');name.type='button';name.className='bool-name';fields.append(name);controls.push(name);
+    const edit=document.createElement('input');edit.type='text';edit.hidden=true;
+    edit.setAttribute('aria-label',t('Function name'));fields.append(edit);controls.push(edit);
+    const rename=()=>{
+      if(name.disabled)return;
+      edit.value=value(node,'label')??'';name.hidden=true;edit.hidden=false;edit.focus();edit.select();
+    };
+    const finish=save=>{
+      if(edit.hidden)return;
+      const label=edit.value.trim();
+      edit.hidden=true;name.hidden=false;
+      if(save&&label)change({label},true);
+    };
+    listen(name,'dblclick',event=>{event.stopPropagation();rename();});
+    listen(name,'keydown',event=>{
+      if(['Enter','F2',' '].includes(event.key)){event.preventDefault();event.stopPropagation();rename();}
+    });
+    listen(edit,'keydown',event=>{
+      event.stopPropagation();
+      if(!event.isComposing&&event.keyCode!==229&&['Escape','Enter'].includes(event.key)){
+        event.preventDefault();finish(event.key==='Enter');name.focus();
+      }
+    });
+    listen(edit,'blur',()=>finish(true));
+    const linked=()=>node.inputs?.some(slot=>slot.name==='value'&&slot.link!=null);
+    const toggle=button(fields,'',()=>{if(!linked())change({value:!value(node,'value')});});
+    toggle.className='bool-toggle';toggle.setAttribute('role','switch');
+    const upstream=document.createElement('span');upstream.className='bool-linked';upstream.textContent=t('From input');fields.append(upstream);
+    renderers.push(()=>{
+      const label=value(node,'label')||t('Switch');
+      name.textContent=label;name.title=label+' · '+t('Double-click to rename');
+      toggle.setAttribute('aria-label',label);toggle.setAttribute('aria-checked',String(value(node,'value')===true));
+      toggle.hidden=!!linked();upstream.hidden=!toggle.hidden;
+    });
+    const connectionsChanged=node.onConnectionsChange;
+    node.onConnectionsChange=function(...args){connectionsChanged?.apply(this,args);state.refresh();};
+  }
+  if(RESOLUTION_TYPES.includes(type)||SLIDER_TYPES.includes(type)){
+    const modes=document.createElement('div');modes.className='type-switch';
+    modes.setAttribute('role','group');modes.setAttribute('aria-label',t('Output type'));panel.append(modes);
+    for(const name of (SLIDER_TYPES.includes(type)?['FLOAT','INT']:['INT','STRING'])){
+      const choice=button(modes,name,()=>{try{changeOutputType(node,name,globalThis.LiteGraph);}
+        catch(error){state.error=error.message;state.refresh();}});
+      const active=node.outputs.length===1&&node.outputs[0].type===name;
+      choice.classList.toggle('active',active);choice.setAttribute('aria-pressed',String(active));
+    }
+  }
+  if(RESOLUTION_TYPES.includes(type)){
+    for(const tier of RESOLUTION_TIERS){
+      const fields=row();fields.classList.add('tier-row');
+      const select=button(fields,tier.toUpperCase(),()=>change({value:tier}));
+      renderers.push(()=>{const on=value(node,'value')===tier;select.classList.toggle('active',on);select.setAttribute('aria-pressed',String(on));});
+      input(fields,tier.toUpperCase(),'value_'+tier,type==='VP_Resolution');
+    }
+  }
   if(type==='VP_Seed'){
     const seed=input(panel,'Seed','value',true);seed.min='0';seed.max=String(Number.MAX_SAFE_INTEGER);seed.step='1';
     const buttons=row();for(const mode of ['fixed','random']){const b=button(buttons,mode==='fixed'?'Fixed':'Random',()=>change({mode}));renderers.push(()=>{b.classList.toggle('active',value(node,'mode')===mode);b.setAttribute('aria-pressed',String(value(node,'mode')===mode));});}
     button(buttons,'New seed',()=>change({value:randomSeed(),mode:'fixed'}));
   }
-  if(type==='VP_Slider'){
+  if(SLIDER_TYPES.includes(type)){
     const top=row(),slider=document.createElement('input');slider.type='range';slider.setAttribute('aria-label',t('Slider'));top.append(slider);controls.push(slider);
     const number=input(top,'Value','value',true);number.className='number';
     listen(slider,'pointerdown',start);listen(slider,'keydown',start);listen(slider,'input',()=>change({value:Number(slider.value)}));
@@ -62,7 +134,7 @@ export function installPanel(node,state,app,upload) {
   if(type==='VP_Batch')for(const i of [1,2,3,4]){
     if(i===1)row();const b=button(panel.lastElementChild,String(i),()=>change({value:i}));renderers.push(()=>{b.classList.toggle('active',value(node,'value')===i);b.setAttribute('aria-pressed',String(value(node,'value')===i));});
   }
-  if(type==='VP_Image'){
+  if(isImageType(type)){
     const top=row(),select=document.createElement('select');select.setAttribute('aria-label',t('Image source'));
     for(const slot of SLOTS){const option=document.createElement('option');option.value=slot;option.textContent=slot;select.append(option);}top.append(select);controls.push(select);
     listen(select,'change',()=>{change({slot:select.value},true);state.previewFile();});renderers.push(()=>{select.value=value(node,'slot');});
@@ -75,43 +147,24 @@ export function installPanel(node,state,app,upload) {
   const error=document.createElement('div');error.className='error';error.setAttribute('role','status');panel.append(error);
   const refresh=state.refresh;state.refresh=()=>{renderers.forEach(fn=>fn());controls.forEach(el=>{el.disabled=!!state.disabled||!!app.canvas?.read_only;});
     error.textContent=state.error||state.graphError||'';error.hidden=!error.textContent;
-    if(dimensions)dimensions.textContent=state.image?`${state.image.naturalWidth} × ${state.image.naturalHeight}`:'';
-    fitMedia();refresh();};
-  let height={VP_Image:420,VP_Seed:145,VP_Slider:165,VP_Prompt:230,VP_Batch:95,VP_SendToPS:330}[type];
+    if(dimensions)dimensions.textContent=state.image?(state.previewSize??[state.image.naturalWidth,state.image.naturalHeight]).join(' × '):'';
+    refresh();};
+  // Leave room for the image controls or the multi-result navigation.
+  const height=media?224:{VP_Seed:145,VP_Slider:194,VP_SliderFloat:194,VP_SliderInt:194,VP_Prompt:230,VP_Batch:95,VP_Bool:70,VP_Resolution:222,VP_ResolutionString:222}[type];
+  const width=media?300:330;
+  const initialSize=media?[380,isImageType(type)?315:269]:[width,height];
   let files=[],index=0,navigation;
-  let lastWidth=0,lastRatio=0,lastExtra=0;
-  const heightOutsidePanel=()=>Math.max(node.inputs?.length||0,node.outputs?.length||0,1)*20+18;
-  const controlsHeight=()=>(type==='VP_Image'?46:0)+(files.length>1?46:0);
-  // PS Images fits each upload inside the preview area set by the node width.
-  const previewRatio=()=>type==='VP_SendToPS'&&state.image?.naturalWidth
-    ?state.image.naturalHeight/state.image.naturalWidth
-    :0.65;
-  const restoreMediaSize=()=>{
-    height=Math.max(100,node.size[1]-heightOutsidePanel());
-    lastWidth=node.size[0];
-    lastRatio=previewRatio();
-    lastExtra=controlsHeight();
-  };
-  const fitMedia=()=>{
-    if(!media||app.configuringGraph)return;
-    const width=node.size?.[0]||380;
-    const extra=controlsHeight(),ratio=previewRatio();
-    if(width===lastWidth&&ratio===lastRatio&&extra===lastExtra)return;
-    lastWidth=width;lastRatio=ratio;lastExtra=extra;
-    // Node-local width, no screen coordinates or zoom-dependent measurements.
-    const previewHeight=Math.round(Math.max(120,Math.min(640,(width-56)*ratio)));
-    height=previewHeight+58+extra;
-    const nodeHeight=height+heightOutsidePanel();
-    if(node.size&&Math.abs(node.size[1]-nodeHeight)>1)node.setSize([width,nodeHeight]);
-    node.setDirtyCanvas?.(true,true);
-  };
   // A panel belongs to one live node instance, not a reusable workflow node ID.
   // Vue must remount it when undo reconstructs a node with the same ID.
   const widget=node.addDOMWidget('ps_panel_'+crypto.randomUUID(),'custom',element,{
-    serialize:false,hideOnZoom:false,getMinHeight:()=>height,getHeight:()=>height
+    serialize:false,hideOnZoom:false,getMinHeight:()=>height,
+    ...(media?{}:{getHeight:()=>height})
   });
   // LiteGraph workflow/undo serialization checks the widget property, not options.
-  widget.serialize=false;widget.computeSize=()=>[media?380:330,height];
+  widget.serialize=false;
+  // A computeSize override makes the classic renderer allocate a fixed height.
+  if(media)widget.computeLayoutSize=()=>({minWidth:width,minHeight:height});
+  else widget.computeSize=()=>[width,height];
   // DOM controls handle their own input; the decorative canvas widget must not
   // consume native node dragging when the pointer passes through its background.
   const hitWidget=node.getWidgetOnPos;
@@ -121,7 +174,7 @@ export function installPanel(node,state,app,upload) {
   };
   // Multiple outputs are selectable without adding a configuration surface.
   const show=()=>{if(counter)counter.textContent=files.length>1?`${index+1} / ${files.length}`:'';if(files[index])state.showPreview(files[index]);};
-  return {image,width:media?380:330,get height(){return height;},fitMedia,restoreMediaSize,dispose(){end();abort.abort();},setResults(urls){files=urls;index=0;
+  return {image,width,height,initialSize,dispose(){end();abort.abort();},setResults(urls){files=urls;index=0;
     if(!navigation&&urls.length>1){navigation=row();button(navigation,'Previous image',()=>{index=(index+files.length-1)%files.length;show();});button(navigation,'Next image',()=>{index=(index+1)%files.length;show();});}
     if(navigation)navigation.hidden=urls.length<2;show();},clear(){files=[];index=0;if(counter)counter.textContent='';if(navigation)navigation.hidden=true;}};
 }

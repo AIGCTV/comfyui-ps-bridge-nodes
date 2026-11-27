@@ -1,5 +1,7 @@
 # Send to PS
 
-RGB必需、ALPHA可选；输出RGB三通道及同尺寸同批次ALPHA。ALPHA缺省优先用RGBA输入自带透明度，否则全1；允许一张ALPHA广播，不拉伸。PNG保存时组合透明度。输出可继续连下游，发送不会因此再触发一次。无业务request_id的本地Queue仅保存临时预览。
+将图像连接到 RGB/RGBA 即可。仅连接这一个口时，RGB 输入保存为 RGB PNG，RGBA 输入保存为 RGBA PNG 并保留每个像素的透明度。要从 PS Images 单线传输透明图，使用它的 RGBA 输出。
 
-类别：🔷PS Vplugins。旧节点/端口布局不兼容，不自动迁移。
+需要替换图像不透明度时，连接 ALPHA。外接 ALPHA 优先于内嵌透明通道，0 表示透明，1 表示不透明。ALPHA 宽高必须和图像一致。一张 ALPHA 可用于同一批次的所有图像。
+
+节点继续输出固定三通道 RGB 和最终 ALPHA，方便下游使用。Vplugins 发起的运行保存结果并交回 Photoshop。独立 ComfyUI Queue 将结果写入临时预览目录。

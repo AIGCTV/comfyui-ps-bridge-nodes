@@ -1,5 +1,9 @@
 {
   "psBridge": {
+    "Switch": "Switch",
+    "Function name": "Function name",
+    "Double-click to rename": "Double-click to rename",
+    "From input": "From input",
     "Seed": "Seed",
     "Slider": "Slider",
     "Value": "Value",
@@ -107,6 +111,15 @@
     "Upload image": "Upload image",
     "Image preview": "Image preview",
     "Previous image": "Previous image",
-    "Next image": "Next image"
+    "Next image": "Next image",
+    "Output type": "Output type",
+    "Parameter key": "Parameter key",
+    "Label": "Label",
+    "Expected True or False": "Expected True or False",
+    "Invalid resolution tier": "Invalid resolution tier",
+    "Invalid resolution mapping": "Invalid resolution mapping",
+    "Disconnect incompatible outputs before changing the type.": "Disconnect incompatible outputs before changing the type.",
+    "Node catalogs differ. Update both bridge components and reload ComfyUI.": "Node catalogs differ. Update both bridge components and reload ComfyUI.",
+    "Reload ComfyUI to use the new node catalog.": "Reload ComfyUI to use the new node catalog."
   }
 }

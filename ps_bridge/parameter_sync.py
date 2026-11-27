@@ -6,7 +6,7 @@ import uuid
 from .errors import BridgeError, require
 from .json_codec import digest
 from .parameters import normalize, identifier
-from .manifest import definition_digest, api_prompt, validate_ui
+from .manifest import definition_digest, api_prompt, validate_ui, inactive_input_nodes
 from .protocol import PROVIDERS
 from .schemas import validate_shape
 
@@ -42,7 +42,8 @@ class SessionRegistry:
                 "appliedRevisions": {a["clientId"]: a["appliedRevision"] for a in session["attachments"].values()},
                 "durableRevision": session["durableRevision"],
                 "editorConnected": any(a["role"] == "editor" for a in session["attachments"].values()),
-                "manifest": copy.deepcopy(session["manifest"])}
+                "manifest": copy.deepcopy(session["manifest"]),
+                **({"inactiveInputNodeIds": list(session["inactiveInputNodeIds"])} if session.get("inactiveInputNodeIds") else {})}
 
     def attach(self, client_id, role, payload):
         scope = payload.get("scope")
@@ -66,7 +67,8 @@ class SessionRegistry:
                 if scope["domain"] == "test":
                     require(not bootstrap, "BINDING_INVALID", "Test values come from the exported draft")
                 session = {"sessionId": uuid.uuid4().hex, "scope": copy.deepcopy(scope), "manifest": manifest,
-                           "prompt": definition["prompt"], "values": values, "seedModes": modes,
+                           "prompt": definition["prompt"], "inactiveInputNodeIds": inactive_input_nodes(definition["prompt"]),
+                           "values": values, "seedModes": modes,
                            "revision": 0, "durableRevision": None, "controller": None, "attachments": {}, "messages": {}}
                 session["values"], session["seedModes"] = self.normalize_changes(session, bootstrap.get("values", {}), bootstrap.get("seedModes", {}))
                 self.by_scope[key] = session

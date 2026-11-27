@@ -6,10 +6,10 @@ queuePrompt, execution functions, or changing any ComfyUI core files.
 """
 import json
 from aiohttp import web
-from .errors import BridgeError
+from .errors import BridgeError, require
 from .manifest import validate_node_uniqueness
 from .parameters import configured_fields
-from .protocol import NODE_CATALOG, LEGACY_NODES
+from .protocol import SLIDER_NODES, NODE_CATALOG, LEGACY_NODES
 
 
 def prepare_native_shared(data):
@@ -29,13 +29,15 @@ def prepare_native_shared(data):
     groups = {}
     for node in result['prompt'].values():
         kind, inputs = node.get('class_type'), node.get('inputs', {})
+        if kind == 'VP_Bool':
+            continue
         for name, _, schema in configured_fields(kind, inputs):
             source = (schema['source']['kind'], schema['source']['key'])
             if source not in groups:
                 fields = {name: schema['default']}
                 if kind == 'VP_Seed':
                     fields.update(value=secrets.randbelow(BRIDGE_MAX_SEED + 1) if inputs['mode'] == 'random' else inputs[name], mode='fixed')
-                if kind == 'VP_Slider':
+                if kind in SLIDER_NODES:
                     fields.update({field: inputs[field] for field in ('min', 'max', 'step')})
                 groups[source] = fields
             inputs.update(groups[source])
@@ -51,9 +53,13 @@ def validate_native_prompt(data):
     if not bridge:
         return
     validate_node_uniqueness(bridge)
+    source_types = {}
     for node_id, node in bridge.items():
         try:
-            configured_fields(node['class_type'], node.get('inputs', {}))
+            for _, _, schema in configured_fields(node['class_type'], node.get('inputs', {})):
+                key = (schema['source']['kind'], schema['source']['key'])
+                require(source_types.setdefault(key, schema['type']) == schema['type'],
+                        'BINDING_INVALID', 'Shared source has incompatible node types')
         except BridgeError as error:
             error.error['nodeId'] = str(node_id)
             raise

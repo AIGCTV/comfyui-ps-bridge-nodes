@@ -18,13 +18,15 @@
 
 ### 功能概览
 
-扩展安装后会在 **`🔷PS Vplugins`** 分类中提供 6 种节点：
+扩展安装后会在 **`🔷PS Vplugins`** 分类中提供以下节点。
 
 | 节点 | 用途 |
 | --- | --- |
-| **PS Images** | 接收主图或最多 5 张参考图，输出 RGB、透明度、选区蒙版和尺寸 |
+| **PS Images** | 从主图或 5 个参考槽之一读取图像，输出 RGB、自动 RGB/RGBA、透明度、选区及宽高 |
 | **PS Prompt** | 提供可由工作流或 Vplugins 修改的多行文本 |
-| **PS Slider** | 提供带最小值、最大值和步长的浮点参数 |
+| **PS Slider** | 切换 FLOAT / INT，单出口输出滑杆显示值 |
+| **PS Bool** | 点击切换 True 和 False，输出 BOOLEAN |
+| **PS Resolution** | 把 Vplugins 的 1K、2K、4K 选择映射为整数或文本 |
 | **PS Batch** | 提供 1–4 的批次数量 |
 | **PS Seed** | 提供固定或随机种子 |
 | **Send to PS** | 保存最终 PNG，并在 Bridge 运行中把结果交回 Photoshop |
@@ -95,7 +97,7 @@ git clone https://github.com/AIGCTV/comfyui-ps-bridge-nodes.git .\ComfyUI\custom
 
 `Add Node / 添加节点 → 🔷PS Vplugins`
 
-如果能看到 6 种节点，说明后端与前端扩展都已加载。界面语言跟随：
+确认能找到 **PS Images**、**PS Bool** 和 **PS Resolution**。界面语言跟随 ComfyUI 设置。
 
 `Settings / 设置 → Comfy → Locale`
 
@@ -110,14 +112,14 @@ git clone https://github.com/AIGCTV/comfyui-ps-bridge-nodes.git .\ComfyUI\custom
 5. 点击 ComfyUI 的 **Queue / 运行**。
 6. **Send to PS** 会显示并保存临时 PNG 预览；因为当前没有 Bridge 请求，结果不会发送到 Photoshop，这是正常行为。
 
-另一个示例 [`example_workflows/PS_Vplugins_Six_Nodes.json`](example_workflows/PS_Vplugins_Six_Nodes.json) 用于查看全部节点的外观和控件，它不是一条完整可执行链。
+另一个示例 [`example_workflows/PS_Vplugins_Six_Nodes.json`](example_workflows/PS_Vplugins_Six_Nodes.json) 展示早期图像、提示词、滑杆、批次、种子和回传节点的界面。
 
 ### 从零搭建工作流
 
 最小图像链路如下：
 
 ```text
-PS Images · RGB  →  你的图像处理节点  →  Send to PS · RGB
+PS Images · RGBA  →  Send to PS · RGB/RGBA
 ```
 
 按需要增加其他连接：
@@ -159,16 +161,18 @@ PS Images · RGB  →  你的图像处理节点  →  Send to PS · RGB
 
 | 输出 | 类型 | 说明 |
 | --- | --- | --- |
-| `RGB` | IMAGE | 三通道彩色图像 |
+| `RGB` | IMAGE | 固定三通道，供仅支持 RGB 的下游节点使用 |
+| `RGBA` | IMAGE | 像素全部不透明时输出 RGB，存在透明或半透明像素时输出带原始透明度的 RGBA |
 | `ALPHA` | MASK | 透明度，`1` 为不透明，`0` 为透明 |
-| `MASK` | MASK | Photoshop 主图选区；没有选区时为全白 |
+| `MASK` | MASK | Photoshop 主图选区，没有选区时为同尺寸全黑 |
 | `width` | INT | 图像宽度 |
 | `height` | INT | 图像高度 |
 
 使用规则：
 
-- 一个工作流最多放置 6 个 PS Images，且每个图像名称只能使用一次。
-- 只有 `main` 可以携带真实选区；参考图的 `MASK` 始终为全白。
+- 同一名称的多个节点共享同一张图片。可选图像来源为一个主图槽和最多五个参考槽。
+- Vplugins 发起运行时，普通模式和测试模式都显示该任务冻结的画布缩略图及选区。之后在 Photoshop 编辑画布时保留这次预览，直到下一次任务更新同一槽位。
+- 只有 `main` 可以携带真实选区。参考图的 `MASK` 始终为同尺寸全黑。
 - `MASK` 不会自动作用到 RGB，`ALPHA` 也不会自动变成选区，必须连接到需要它们的节点。
 - 本地图片支持静态 8 位 RGB、RGBA、灰度、灰度透明和调色板图片，并会应用 EXIF 方向。
 - 高位深图片、动画图片、丢失文件或尺寸不匹配的选区会明确报错。
@@ -182,11 +186,11 @@ PS Images · RGB  →  你的图像处理节点  →  Send to PS · RGB
 - `Enter` 换行，`Ctrl+Enter` 提交并结束编辑。
 - 支持中文输入法、文本选择、复制和粘贴。
 - 文本会按原样输出，不进行动态提示词展开。
-- 每个工作流最多放置一个 PS Prompt。
+- 绑定相同来源的提示词节点共享文本。
 
 #### 3. PS Slider
 
-提供一个可拖动或手动输入的浮点参数，输出为 `FLOAT`。
+用 FLOAT / INT 切换唯一的输出端口。滑块按节点范围和步长显示实际值，Vplugins 与节点使用相同的值。整数模式从当前值向零取整后对齐整数步长。
 
 | 控件 | 默认值 | 说明 |
 | --- | ---: | --- |
@@ -195,13 +199,13 @@ PS Images · RGB  →  你的图像处理节点  →  Send to PS · RGB
 | `MAX` | `1` | 最大值 |
 | `STEP` | `0.01` | 调整步长 |
 
-`MIN` 必须小于 `MAX`，`STEP` 必须大于 0，当前值必须位于范围内。每个工作流最多放置一个 PS Slider。修改范围或步长后，如工作流已绑定到 Vplugins，请重新绑定或重新开启测试模式。
+`MIN` 必须小于 `MAX`，`STEP` 必须大于 0，当前值必须位于范围内。同一来源的滑杆共享取值及范围。修改范围或步长后，如工作流已绑定到 Vplugins，请重新绑定或重新开启测试模式。
 
 #### 4. PS Batch
 
 输出 `1`、`2`、`3` 或 `4` 之一，类型为 `INT`，默认值为 `1`。
 
-它只描述期望的批次数量。要真正产生多张图片，请把 `count` 连接到 `RepeatImageBatch`、潜空间批次或其他支持批次的节点。每个工作流最多放置一个 PS Batch。
+它只描述期望的批次数量。要真正产生多张图片，请把 `count` 连接到 `RepeatImageBatch`、潜空间批次或其他支持批次的节点。同一工作流中的批次节点共享数量。
 
 #### 5. PS Seed
 
@@ -211,15 +215,21 @@ PS Images · RGB  →  你的图像处理节点  →  Send to PS · RGB
 - **Random / 随机**：每次新的运行生成一个种子，并在节点上显示实际值。
 - **New seed / 单次随机**：立即生成一个新值，然后回到固定模式。
 
-Bridge 会在正式提交前固定本次使用的实际种子，因此同一次请求的重试仍使用相同值。每个工作流最多放置一个 PS Seed。
+Bridge 会在正式提交前固定本次使用的实际种子，因此同一次请求的重试仍使用相同值。同一工作流中的种子节点共享种子和模式。
 
-#### 6. Send to PS
+#### 6. PS Bool / PS Resolution
+
+**PS Bool** 双击功能名可以改名，Vplugins 使用同一名称。点击右侧开关切换布尔值，也可以从左侧接入 BOOLEAN，使输出跟随上游。断开输入后恢复手动值。新建开关会自动获得独立的参数键。
+
+**PS Resolution** 对应 Vplugins 的 1K、2K、4K 三个档位。选择 INT 或 STRING，并分别填写三个映射值。例如 INT 可填 `1 / 2 / 4` 或 `1024 / 2048 / 4096`，STRING 可填 `1k / 2k / 4k`。选择 2K 时输出第二个值。已有连线需要兼容新类型才能切换。
+
+#### 7. Send to PS
 
 这是工作流的最终输出节点。
 
 输入：
 
-- **RGB**：必需，接受 RGB 或 RGBA IMAGE。
+- **RGB/RGBA** 接受 RGB 或 RGBA 的 IMAGE。只连此口即可按输入的通道数保存 PNG。
 - **ALPHA**：可选，`0` 为透明，`1` 为不透明。
 
 行为：
@@ -232,10 +242,10 @@ Bridge 会在正式提交前固定本次使用的实际种子，因此同一次�
 
 ### 工作流规则与兼容性
 
-- `PS Seed`、`PS Slider`、`PS Prompt`、`PS Batch` 每种最多一个。
-- `PS Images` 最多 6 个，图像名称不能重复。
+- 同一逻辑参数可以绑定多个节点。独立的自定义参数应使用不同的来源键。
+- 多个 `PS Images` 可共享同一槽位，主图和每个参考槽各占一个图像输入。
 - 用于 Bridge 的工作流至少需要一个 `Send to PS`。
-- 旧版 `Adv_Request`、`Adv_SendToPS` 和旧端口布局不兼容当前六节点，不会自动迁移；请用当前节点重新搭建。
+- 打开含五口 PS Images 的编辑器工作流时，原连线自动迁移到对应的六口位置。直接运行旧 API JSON 仍使用五口定义。旧 `Adv_Request` 和 `Adv_SendToPS` 需要手动替换。
 - 普通使用不要修改高级字段中的 `param_id`、`source_json`、`request_id`、`result_id` 等标识，除非你正在制作与之配套的工作流定义。
 
 ### 常见问题
@@ -254,7 +264,7 @@ Bridge 会在正式提交前固定本次使用的实际种子，因此同一次�
 
 **提示图像名称重复或节点数量过多**
 
-每个 PS Images 必须选择不同名称，且总数不能超过 6；四种参数节点每种只能有一个。
+重复使用同一图片时选择同一槽位，额外参考图选择独立槽位（ref1–ref5）。独立的自定义参数选择不同的来源键。
 
 **提示 ALPHA 尺寸不匹配**
 
@@ -270,7 +280,7 @@ ALPHA 的宽高必须与 RGB 完全一致。如果处理流程缩放或裁剪了
 
 **旧工作流提示节点或端口不兼容**
 
-当前版本不自动迁移旧节点。删除旧节点并使用 `🔷PS Vplugins` 分类中的 6 种当前节点重新连接。
+标准五口 PS Images 的连线在打开工作流时自动迁移。退役的 Adv 节点和自定义过的旧端口布局需要手动检查并重新连接。
 
 ### 网络与安全
 
@@ -293,13 +303,15 @@ ALPHA 的宽高必须与 RGB 完全一致。如果处理流程缩放或裁剪了
 
 ### Overview
 
-This extension adds six nodes under **`🔷PS Vplugins`**:
+The **`🔷PS Vplugins`** category contains the following nodes.
 
 | Node | Purpose |
 | --- | --- |
-| **PS Images** | Receives a main image and up to five reference images; outputs RGB, opacity, selection mask, and dimensions |
+| **PS Images** | Reads the main canvas or one of five reference slots and outputs RGB, automatic RGB/RGBA, opacity, selection and dimensions |
 | **PS Prompt** | Provides editable multiline text for the workflow or Vplugins |
-| **PS Slider** | Provides a floating-point parameter with a configurable range and step |
+| **PS Slider** | Outputs the displayed slider value through one FLOAT or INT socket |
+| **PS Bool** | Toggles between True and False and outputs BOOLEAN |
+| **PS Resolution** | Maps the Vplugins 1K, 2K and 4K choices to integers or strings |
 | **PS Batch** | Provides a batch count from 1 to 4 |
 | **PS Seed** | Provides a fixed or random seed |
 | **Send to PS** | Saves final PNG files and returns Bridge results to Photoshop |
@@ -370,7 +382,7 @@ Right-click an empty area of the ComfyUI canvas and open:
 
 `Add Node → 🔷PS Vplugins`
 
-Seeing all six node types confirms that both the backend and frontend extension loaded. Change the node UI language under:
+Look for **PS Images**, **PS Bool** and **PS Resolution**. The nodes use the language selected in ComfyUI settings.
 
 `Settings → Comfy → Locale`
 
@@ -385,14 +397,14 @@ You can test the extension without Photoshop or a model:
 5. Click **Queue**.
 6. **Send to PS** displays and saves temporary PNG previews. With no Bridge request attached, nothing is sent to Photoshop; this is expected.
 
-[`example_workflows/PS_Vplugins_Six_Nodes.json`](example_workflows/PS_Vplugins_Six_Nodes.json) is a visual showcase of all six node types, not a complete executable graph.
+[`example_workflows/PS_Vplugins_Six_Nodes.json`](example_workflows/PS_Vplugins_Six_Nodes.json) shows the original image, prompt, slider, batch, seed and result controls.
 
 ### Build a workflow from scratch
 
 The minimum image path is:
 
 ```text
-PS Images · RGB  →  your image-processing nodes  →  Send to PS · RGB
+PS Images · RGBA  →  Send to PS · RGB/RGBA
 ```
 
 Add connections as needed:
@@ -434,16 +446,18 @@ Outputs:
 
 | Output | Type | Description |
 | --- | --- | --- |
-| `RGB` | IMAGE | Three-channel color image |
+| `RGB` | IMAGE | Three color channels for nodes that require RGB |
+| `RGBA` | IMAGE | RGB for a fully opaque image, RGBA with its original alpha for any partially or fully transparent pixels |
 | `ALPHA` | MASK | Opacity, where `1` is opaque and `0` is transparent |
-| `MASK` | MASK | Selection from the Photoshop main image; all white when no selection exists |
+| `MASK` | MASK | Selection from the Photoshop main image, or an all-black mask of the same size when no selection exists |
 | `width` | INT | Image width |
 | `height` | INT | Image height |
 
 Rules and behavior:
 
-- A workflow can contain up to six PS Images nodes, and each image name must be unique.
-- Only `main` can carry a real selection. Reference-image MASK outputs are always white.
+- Nodes that select the same slot share one image. Each workflow can use one main canvas slot and up to five reference slots.
+- In normal and Test Mode, the preview uses the canvas and selection captured for the Vplugins run. Editing the Photoshop canvas leaves that preview in place until the next run updates the slot.
+- Only `main` can carry a real selection. Reference-image MASK outputs are always all black and match the image dimensions.
 - MASK is not applied to RGB automatically, and ALPHA is not converted to a selection automatically. Connect them explicitly where needed.
 - Local files support static 8-bit RGB, RGBA, grayscale, grayscale-with-alpha, and palette images. EXIF orientation is applied.
 - High-bit-depth images, animations, missing files, and mismatched selection dimensions produce explicit errors.
@@ -457,11 +471,11 @@ Provides one multiline text field and one `STRING` output.
 - `Enter` inserts a new line; `Ctrl+Enter` commits and closes the editor.
 - IME input, selection, copy, and paste are supported.
 - Text is returned exactly as entered; dynamic prompt expansion is disabled.
-- Only one PS Prompt is allowed per workflow.
+- Prompt nodes bound to the same source share the text.
 
 #### 3. PS Slider
 
-Provides a draggable or directly editable floating-point value and a `FLOAT` output.
+Select FLOAT or INT for the single output. Vplugins displays the same value on the configured range and step grid. Switching to INT truncates the current value toward zero before snapping to the integer grid.
 
 | Control | Default | Description |
 | --- | ---: | --- |
@@ -470,13 +484,13 @@ Provides a draggable or directly editable floating-point value and a `FLOAT` out
 | `MAX` | `1` | Maximum value |
 | `STEP` | `0.01` | Adjustment step |
 
-`MIN` must be lower than `MAX`, `STEP` must be positive, and the current value must remain inside the range. Only one PS Slider is allowed per workflow. If a bound workflow's range or step changes, attach it again or re-enable Test Mode.
+`MIN` must be lower than `MAX`, `STEP` must be positive, and the current value must remain inside the range. Sliders bound to the same source share their value and range. If a bound workflow's range or step changes, attach it again or re-enable Test Mode.
 
 #### 4. PS Batch
 
 Outputs an `INT` value of `1`, `2`, `3`, or `4`; the default is `1`.
 
-The node only describes the desired count. Connect `count` to `RepeatImageBatch`, a latent batch input, or another batch-aware node to produce multiple images. Only one PS Batch is allowed per workflow.
+The node only describes the desired count. Connect `count` to `RepeatImageBatch`, a latent batch input, or another batch-aware node to produce multiple images. Batch nodes in the same workflow share the count.
 
 #### 5. PS Seed
 
@@ -486,15 +500,21 @@ Outputs a safely serializable integer from `0` to `9007199254740991`; the defaul
 - **Random**: generates one value for each new run and displays the actual value on the node.
 - **New seed**: immediately creates a new value, then returns to Fixed mode.
 
-The Bridge freezes the actual seed before a business submission, so retries of the same request keep the same value. Only one PS Seed is allowed per workflow.
+The Bridge freezes the actual seed before a business submission, so retries of the same request keep the same value. Seed nodes in the same workflow share the seed and mode.
 
-#### 6. Send to PS
+#### 6. PS Bool / PS Resolution
+
+**PS Bool** outputs a native BOOLEAN. Click the switch to select True or False and connect it to a boolean input. Assign separate parameter keys to independent switches.
+
+**PS Resolution** maps the Vplugins 1K, 2K and 4K choices to three values. Select INT or STRING and enter a value for each tier. Examples include integers `1 / 2 / 4` or `1024 / 2048 / 4096`, and strings `1k / 2k / 4k`. Selecting 2K returns the second value. Existing links must accept the new type before you switch.
+
+#### 7. Send to PS
 
 The terminal output node for a Bridge workflow.
 
 Inputs:
 
-- **RGB**: required; accepts an RGB or RGBA IMAGE.
+- **RGB/RGBA** accepts RGB and RGBA. With only this input connected, the PNG keeps the incoming channel count.
 - **ALPHA**: optional; `0` is transparent and `1` is opaque.
 
 Behavior:
@@ -507,10 +527,10 @@ Behavior:
 
 ### Workflow rules and compatibility
 
-- At most one each of `PS Seed`, `PS Slider`, `PS Prompt`, and `PS Batch` is allowed.
-- Up to six `PS Images` nodes are allowed, with unique image names.
+- Multiple nodes may share one logical parameter. Give independent custom parameters distinct source keys.
+- Multiple `PS Images` nodes can share a slot. Each distinct main or reference slot represents one image input.
 - A Bridge workflow needs at least one `Send to PS` node.
-- Legacy `Adv_Request`, `Adv_SendToPS`, and old port layouts are incompatible with the current six-node design and are not migrated automatically.
+- Loading a five-port PS Images editor workflow migrates its links to the matching six-port outputs. Existing API JSON runs with the original five-port definition. Replace legacy `Adv_Request` and `Adv_SendToPS` manually.
 - Do not edit advanced identity fields such as `param_id`, `source_json`, `request_id`, or `result_id` during normal use.
 
 ### Troubleshooting
@@ -529,7 +549,7 @@ Switch to the classic canvas. Vue Nodes does not yet fully support PS Images upl
 
 **Duplicate image name or too many nodes**
 
-Every PS Images node needs a unique name, with no more than six total. Each of the four parameter-node types is limited to one.
+Reuse the same slot for the same image. Assign separate reference images to ref1–ref5 and give independent custom parameters distinct source keys.
 
 **ALPHA shape mismatch**
 
@@ -545,7 +565,7 @@ Confirm that both ends support Bridge contract 3, Vplugins is running, and anoth
 
 **An old workflow reports incompatible nodes or ports**
 
-There is no automatic legacy migration. Rebuild those parts with the six current nodes under `🔷PS Vplugins`.
+The editor migrates standard five-port PS Images graphs when opened. Review and reconnect retired Adv nodes and nonstandard port layouts manually.
 
 ### Network and security
 

@@ -4,7 +4,7 @@ import copy
 import secrets
 from .errors import require
 from .json_codec import digest
-from .manifest import compile_prompt
+from .manifest import compile_prompt, parameter_targets
 from .protocol import BRIDGE_MAX_SEED
 from .schemas import validate_shape
 
@@ -39,7 +39,8 @@ class RunPreparation:
             require(payload["submitOwner"] == ("bridge" if scope["providerId"] == "comfy_bridge" else "rust"),
                     "BINDING_INVALID", "Submit owner must match the provider")
             manifest = session["manifest"]
-            media = self.assets.freeze(owner, payload["resources"], manifest)
+            inactive = set(session["inactiveInputNodeIds"])
+            media = self.assets.freeze(owner, payload["resources"], manifest, inactive)
             template, ui = session["prompt"], None
             if scope["domain"] == "test":
                 capture = self.sessions.targets.frozen_capture(scope, expected, payload.get("captureRequestId"))
@@ -66,8 +67,9 @@ class RunPreparation:
                 values[param_id] = seeds[param_id]
             # Validate a custom random provider as well; the execution copy never randomizes again.
             values, modes = self.sessions.normalize_changes(session, values, modes)
-            canonical = {p["source"]["key"]: values[p["paramId"]] for p in manifest["parameters"] if p["source"]["kind"] == "canonical"}
-            canonical["params"] = {p["source"]["key"]: values[p["paramId"]] for p in manifest["parameters"] if p["source"]["kind"] == "parameter"}
+            active = [p for p in manifest["parameters"] if any(t["nodeId"] not in inactive for t in parameter_targets(p))]
+            canonical = {p["source"]["key"]: values[p["paramId"]] for p in active if p["source"]["kind"] == "canonical"}
+            canonical["params"] = {p["source"]["key"]: values[p["paramId"]] for p in active if p["source"]["kind"] == "parameter"}
             requested = canonical.get("count", 1)
             require(manifest["limits"]["count"]["min"] <= requested <= manifest["limits"]["count"]["max"],
                     "PARAMETER_INVALID", "Requested output count exceeds function limits")

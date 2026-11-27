@@ -1,10 +1,10 @@
-"""Six-node contract: scalar widgets are literal, single-valued and socketless."""
+"""Scalar bridge nodes with socketless authoring widgets and typed outputs."""
 from __future__ import annotations
 import secrets
 from comfy_api.latest import io
 from .errors import BridgeError, require
 from .parameters import configured_fields, normalize, seed_schema
-from .protocol import BRIDGE_MAX_SEED, NODE_CATEGORY
+from .protocol import BRIDGE_MAX_SEED, NODE_CATEGORY, RESOLUTION_TIERS
 
 def text(name, default="", **kwargs):
     return io.String.Input(name, default=default, socketless=True, **kwargs)
@@ -44,28 +44,99 @@ class VPSeed(io.ComfyNode):
         return float("nan") if mode == "random" else kwargs.get("value", 42)
 
 class VPSlider(io.ComfyNode):
+    # Existing API exports can reference the former second output.
+    node_id = "VP_Slider"
     @classmethod
     def define_schema(cls):
-        return io.Schema(node_id="VP_Slider", display_name="PS Slider", category=NODE_CATEGORY,
-            inputs=[io.Float.Input("value", default=1, min=-BRIDGE_MAX_SEED, max=BRIDGE_MAX_SEED, step=0.01, socketless=True),
-                    *[io.Float.Input(name, default=default, min=-BRIDGE_MAX_SEED, max=BRIDGE_MAX_SEED,
-                                     step=0.01, socketless=True) for name, default in (("min", 0), ("max", 1), ("step", 0.01))],
-                    *binding("strength", "Strength", '{"kind":"canonical","key":"strength"}')],
-            outputs=[io.Float.Output("value")], hidden=[io.Hidden.prompt])
+        integer = cls.node_id == "VP_SliderInt"
+        scalar = io.Int if integer else io.Float
+        step = 1 if integer else 0.01
+        outputs = [scalar.Output("value")]
+        if cls.node_id == "VP_Slider":
+            outputs.append(io.Int.Output("int"))
+        return io.Schema(node_id=cls.node_id, display_name="PS Slider", category=NODE_CATEGORY,
+            is_dev_only=cls.node_id == "VP_Slider",
+            inputs=[scalar.Input(name, default=default, min=-BRIDGE_MAX_SEED, max=BRIDGE_MAX_SEED,
+                                 step=step, socketless=True)
+                    for name, default in (("value", 1), ("min", 0), ("max", 1), ("step", step))] +
+                   binding("strength", "Strength", '{"kind":"canonical","key":"strength"}'),
+            outputs=outputs, hidden=[io.Hidden.prompt])
 
     @classmethod
-    def execute(cls, value=1, min=0, max=1, step=0.01, param_id="strength", label="Strength", source_json='{"kind":"canonical","key":"strength"}'):
+    def execute(cls, value=1, min=0, max=1, step=None, param_id="strength", label="Strength", source_json='{"kind":"canonical","key":"strength"}'):
         check_graph(cls)
-        schema = configured_fields("VP_Slider", {k: v for k, v in locals().items() if k != "cls"})[0][2]
-        return io.NodeOutput(normalize(schema, value))
+        if step is None:
+            step = 1 if cls.node_id == "VP_SliderInt" else 0.01
+        schema = configured_fields(cls.node_id, {k: v for k, v in locals().items() if k != "cls"})[0][2]
+        actual = normalize(schema, value)
+        return io.NodeOutput(actual, int(actual)) if cls.node_id == "VP_Slider" else io.NodeOutput(actual)
 
     @classmethod
     def validate_inputs(cls, **kwargs):
         try:
-            configured_fields("VP_Slider", kwargs)
+            configured_fields(cls.node_id, kwargs)
             return True
         except BridgeError as exc:
             return str(exc)
+
+class VPSliderFloat(VPSlider):
+    node_id = "VP_SliderFloat"
+
+
+class VPSliderInt(VPSlider):
+    node_id = "VP_SliderInt"
+
+
+class VPBool(io.ComfyNode):
+    @classmethod
+    def define_schema(cls):
+        return io.Schema(node_id="VP_Bool", display_name="PS Bool", category=NODE_CATEGORY,
+            inputs=[io.Boolean.Input("value", default=False),
+                    *binding("enabled", "Enabled", '{"kind":"parameter","key":"enabled"}')],
+            outputs=[io.Boolean.Output("value")], hidden=[io.Hidden.prompt])
+
+    @classmethod
+    def execute(cls, value=False, param_id="enabled", label="Enabled", source_json='{"kind":"parameter","key":"enabled"}'):
+        check_graph(cls)
+        configured_fields("VP_Bool", dict(value=value, param_id=param_id, label=label, source_json=source_json))
+        return io.NodeOutput(value)
+
+
+class VPResolution(io.ComfyNode):
+    node_id = "VP_Resolution"
+    defaults = (1024, 2048, 4096)
+
+    @classmethod
+    def define_schema(cls):
+        integer = cls.node_id == "VP_Resolution"
+        output = io.Int if integer else io.String
+        bounds = {"min": -BRIDGE_MAX_SEED, "max": BRIDGE_MAX_SEED} if integer else {}
+        return io.Schema(node_id=cls.node_id, display_name="PS Resolution", category=NODE_CATEGORY,
+            inputs=[io.Combo.Input("value", options=list(RESOLUTION_TIERS), default="1k", socketless=True),
+                    *[output.Input(f"value_{tier}", default=mapped, socketless=True, **bounds)
+                      for tier, mapped in zip(RESOLUTION_TIERS, cls.defaults)]],
+            outputs=[output.Output("value")], hidden=[io.Hidden.prompt])
+
+    @classmethod
+    def resolve(cls, value, value_1k, value_2k, value_4k):
+        check_graph(cls)
+        inputs = dict(value=value, value_1k=value_1k, value_2k=value_2k, value_4k=value_4k)
+        configured_fields(cls.node_id, inputs)
+        return io.NodeOutput(inputs[f"value_{value}"])
+
+    @classmethod
+    def execute(cls, value="1k", value_1k=1024, value_2k=2048, value_4k=4096):
+        return cls.resolve(value, value_1k, value_2k, value_4k)
+
+
+class VPResolutionString(VPResolution):
+    node_id = "VP_ResolutionString"
+    defaults = RESOLUTION_TIERS
+
+    @classmethod
+    def execute(cls, value="1k", value_1k="1k", value_2k="2k", value_4k="4k"):
+        return cls.resolve(value, value_1k, value_2k, value_4k)
+
 
 class VPPrompt(io.ComfyNode):
     @classmethod

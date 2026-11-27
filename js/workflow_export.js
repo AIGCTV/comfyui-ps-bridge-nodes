@@ -7,6 +7,44 @@ import {exportedNode} from './export_bindings.js';
 export const draftChanged = message => Object.assign(new Error(t(message)),
   {detail:{code:"DRAFT_CHANGED",retryable:true}});
 
+/** Upgrade editor workflows before LiteGraph restores links. API-format prompts
+ * continue to use the original backend node and its five stable indexes. */
+export function migrateBridgeOutputSlots(graph) {
+  if (!graph || !Array.isArray(graph.nodes)) return;
+  const migrated = new Set();
+  const links = [...(graph.links || []), ...(graph.floatingLinks || []), ...(graph.extra?.floatingLinks || [])];
+  const integerSliders = new Set(links.filter(link => (Array.isArray(link) ? link[2] : link.origin_slot) === 1)
+    .map(link => String(Array.isArray(link) ? link[1] : link.origin_id)));
+  for (const node of graph.nodes) {
+    if (node.subgraph) migrateBridgeOutputSlots(node.subgraph);
+    if (node.type === "VP_Slider" && node.outputs?.[0]?.type === "FLOAT" && !node.outputs[1]?.links?.length && !integerSliders.has(String(node.id))) {
+      // A connected legacy integer output truncates the float. Preserve its original backend contract.
+      node.type="VP_SliderFloat";
+      if(node.properties?.["Node name for S&R"]==="VP_Slider") node.properties["Node name for S&R"]=node.type;
+      node.outputs.length=1;
+    }
+    if (node.type !== "VP_Image" || node.outputs?.length !== 5) continue;
+    const oldTypes = ["IMAGE", "MASK", "MASK", "INT", "INT"];
+    if (!node.outputs.every((port, index) => port.type === oldTypes[index])) continue;
+    node.type = "VP_ImageV2";
+    if (node.properties?.["Node name for S&R"] === "VP_Image")
+      node.properties["Node name for S&R"] = node.type;
+    node.outputs.splice(1, 0, {name: "RGBA", type: "IMAGE", links: null});
+    node.outputs.forEach((port, index) => { if ("slot_index" in port) port.slot_index = index; });
+    migrated.add(String(node.id));
+  }
+  for (const link of links) {
+    const array = Array.isArray(link);
+    const origin = array ? link[1] : link.origin_id;
+    const slot = array ? link[2] : link.origin_slot;
+    if (migrated.has(String(origin)) && Number.isInteger(slot) && slot >= 1 && slot <= 4) {
+      if (array) link[2] = slot + 1;
+      else link.origin_slot = slot + 1;
+    }
+  }
+  for (const subgraph of graph.definitions?.subgraphs || []) migrateBridgeOutputSlots(subgraph);
+}
+
 export async function exportWorkflow(app, flush = async () => {}, {finishEditor=true}={}) {
   const graph = app.rootGraph || app.graph;
   if(finishEditor&&finishEditing(app)===false)throw draftChanged("Finish IME input first");

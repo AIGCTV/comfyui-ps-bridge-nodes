@@ -7,7 +7,7 @@ BRIDGE_CONTRACT_VERSION = 3
 BRIDGE_MANIFEST_VERSION = 1
 BRIDGE_PARAMETER_SYNC_VERSION = 2
 BRIDGE_TEST_MODE_VERSION = 3
-BRIDGE_PACKAGE_VERSION = "0.3.5"
+BRIDGE_PACKAGE_VERSION = "0.3.6"
 BRIDGE_MAX_IMAGES = 6
 BRIDGE_MAX_BATCH_COUNT = 4
 BRIDGE_MAX_SEED = 9007199254740991
@@ -19,8 +19,12 @@ BRIDGE_SUPPORTED_ENCODINGS = ("json",)
 PROVIDERS = ("comfy_bridge", "local_comfy_api")
 SLOTS = ("main", "ref1", "ref2", "ref3", "ref4", "ref5")
 NODE_CATEGORY = "🔷PS Vplugins"
-PARAMETER_NODES = ("VP_Seed", "VP_Slider", "VP_Prompt", "VP_Batch")
-RUNTIME_NODES = ("VP_Image", "VP_SendToPS")
+RESOLUTION_NODES = ("VP_Resolution", "VP_ResolutionString")
+RESOLUTION_TIERS = ("1k", "2k", "4k")
+SLIDER_NODES = ("VP_Slider", "VP_SliderFloat", "VP_SliderInt")
+PARAMETER_NODES = ("VP_Seed", *SLIDER_NODES, "VP_Prompt", "VP_Batch", "VP_Bool", *RESOLUTION_NODES)
+IMAGE_NODES = ("VP_Image", "VP_ImageV2")
+RUNTIME_NODES = (*IMAGE_NODES, "VP_SendToPS")
 RETIRED_NODES = {"VP_Strings", "VP_Mask", "VP_RunInfo", "VP_Boolean", "VP_Enum"}
 LEGACY_NODES = {"Adv_Request", "Adv_SendToPS", "Seed (PS Plugin)", "Float (PS Plugin)",
                 "Strings (PS Plugin)", "Images (PS Plugin)", "ComfyUIToPhotoshop",
@@ -33,11 +37,19 @@ def _node(inputs, outputs, singleton=False):
 
 NODE_CATALOG = {
     "VP_Seed": _node({"param_id": "STRING", "label": "STRING", "value": "INT", "mode": "COMBO"}, [("seed", "INT")]),
-    "VP_Slider": _node({"value": "FLOAT", "min": "FLOAT", "max": "FLOAT", "step": "FLOAT", "param_id": "STRING", "label": "STRING", "source_json": "STRING"}, [("value", "FLOAT")]),
+    "VP_Slider": _node({"value": "FLOAT", "min": "FLOAT", "max": "FLOAT", "step": "FLOAT", "param_id": "STRING", "label": "STRING", "source_json": "STRING"}, [("value", "FLOAT"), ("int", "INT")]),
+    **{name: _node({**dict.fromkeys(("value", "min", "max", "step"), scalar),
+                   **dict.fromkeys(("param_id", "label", "source_json"), "STRING")}, [("value", scalar)])
+       for name, scalar in zip(SLIDER_NODES[1:], ("FLOAT", "INT"))},
+    "VP_Bool": _node({"value": "BOOLEAN", "param_id": "STRING", "label": "STRING", "source_json": "STRING"}, [("value", "BOOLEAN")]),
+    **{name: _node({"value": "COMBO", **{f"value_{tier}": kind for tier in RESOLUTION_TIERS}}, [("value", kind)])
+       for name, kind in zip(RESOLUTION_NODES, ("INT", "STRING"))},
     "VP_Prompt": _node({"text": "STRING", "param_id": "STRING", "label": "STRING", "source_json": "STRING"}, [("text", "STRING")]),
     "VP_Batch": _node({"value": "INT"}, [("count", "INT")]),
     "VP_Image": _node({"slot": "COMBO", "required": "BOOLEAN", "file_name": "STRING", "selection_file": "STRING", "request_id": "STRING"},
                           [("RGB", "IMAGE"), ("ALPHA", "MASK"), ("MASK", "MASK"), ("width", "INT"), ("height", "INT")]),
+    "VP_ImageV2": _node({"slot": "COMBO", "required": "BOOLEAN", "file_name": "STRING", "selection_file": "STRING", "request_id": "STRING"},
+                        [("RGB", "IMAGE"), ("RGBA", "IMAGE"), ("ALPHA", "MASK"), ("MASK", "MASK"), ("width", "INT"), ("height", "INT")]),
     "VP_SendToPS": _node({"images": "IMAGE", "alpha": "MASK", "result_id": "STRING", "filename_prefix": "STRING", "request_id": "STRING"}, [("RGB", "IMAGE"), ("ALPHA", "MASK")]),
 }
 

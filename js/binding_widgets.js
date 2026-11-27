@@ -3,7 +3,8 @@ import {t} from './i18n.js';
 import {applyingWidgetValue,setWidgetValue} from './widget_values.js';
 
 export const INTERNAL_FIELDS=new Set(['param_id','request_id','result_id','source_json']);
-const roles={VP_Slider:[['strength','Strength']],VP_Prompt:[['prompt','Prompt'],['negativePrompt','Negative prompt'],['resolution','Resolution']]};
+const strengthRoles=[['strength','Strength']];
+const roles={VP_Slider:strengthRoles,VP_SliderFloat:strengthRoles,VP_SliderInt:strengthRoles,VP_Prompt:[['prompt','Prompt'],['negativePrompt','Negative prompt'],['resolution','Resolution']]};
 
 /** UI adapters leave the saved source_json and existing input order intact. */
 export function sourcePatch(type,role,key='') {

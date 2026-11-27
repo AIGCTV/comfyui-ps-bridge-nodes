@@ -44,7 +44,7 @@ export class EditorPipelinePreview {
       state=this.active={runId:event.runId,runOrder:event.runOrder,session:this.client.session,
         promptId:null,run:null,sequence:-1,observedSequence:event.sequence,pending:new Map(),bytes:0,busy:false,recover:false,
         resourceRecoveries:0,resourceRecoveryPending:false,retryTimer:undefined,abort:new AbortController(),
-        resources:[],resourceBytes:0,nodeSequences:new Map()};
+        resources:[],resourceBytes:0,nodeSequences:new Map(),nodeOutputs:new Map()};
     }
     if(event.sequence<=state.sequence||state.pending.has(event.sequence))return;
     // Live feedback must not wait for queued UI resources or snapshot downloads.
@@ -129,10 +129,17 @@ export class EditorPipelinePreview {
       sequence>(state.nodeSequences.get("node:"+node)??-1)
       &&sequence>(state.nodeSequences.get("display:"+(entry?.display_node??node))??-1));
     if(!fresh.length)return;
-    this.apply(state.run,Object.fromEntries(fresh));
+    const changed=fresh.filter(([node,entry])=>!Array.isArray(entry?.output?.images)
+      ||state.nodeOutputs.get(entry.display_node??node)!==key([node,entry]));
+    if(changed.length)this.apply(state.run,Object.fromEntries(changed));
     for(const [node,entry] of fresh) {
       state.nodeSequences.set("node:"+node,sequence);
       state.nodeSequences.set("display:"+(entry?.display_node??node),sequence);
+    }
+    for(const [node,entry] of changed) {
+      const display=entry?.display_node??node;
+      if(Array.isArray(entry?.output?.images))state.nodeOutputs.set(display,key([node,entry]));
+      else state.nodeOutputs.delete(display);
       this.diagnostic("editor.output.dispatched",state,sequence,{nodeId:node});
     }
   }

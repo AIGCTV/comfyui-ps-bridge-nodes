@@ -203,12 +203,28 @@ class AssetRegistry:
                 self.preview_cache.move_to_end(asset_id)
             return preview
 
+    def selection_preview(self, owner, image_id, selection_id):
+        source = self.preview(owner, image_id)
+        if selection_id is None:
+            return source
+        with self.lock:
+            self.get(owner, selection_id)
+            with Image.open(self.path(selection_id)) as mask, Image.open(io.BytesIO(source)) as thumbnail:
+                opacity = mask.resize(thumbnail.size, Image.Resampling.LANCZOS).point(
+                    [round(value * 0.42) for value in range(256)])
+                overlay = Image.new("RGBA", thumbnail.size, (22, 205, 132))
+                overlay.putalpha(opacity)
+                composed = Image.alpha_composite(thumbnail.convert("RGBA"), overlay)
+                buffer = io.BytesIO()
+                composed.save(buffer, format="PNG", compress_level=1)
+                return buffer.getvalue()
+
     def path(self, asset_id):
         require(isinstance(asset_id, str) and len(asset_id) == 32 and all(c in "0123456789abcdef" for c in asset_id),
                 "ASSET_INVALID", "Invalid asset ID")
         return self.root / f"{asset_id}.png"
 
-    def freeze(self, owner, media, manifest):
+    def freeze(self, owner, media, manifest, inactive=()):
         require(isinstance(media, dict) and set(media) == {"main", "references", "selection", "capture"},
                 "ASSET_INVALID", "Expected RunMedia main/references/selection/capture")
         refs = media["references"]
@@ -221,11 +237,13 @@ class AssetRegistry:
         main = self.get(owner, media["main"])
         require(main["role"] == "main", "ASSET_INVALID", "Main asset has the wrong role")
         images = [main] + [self.get(owner, asset) for asset in refs]
-        require([a["role"] for a in images] == list(SLOTS[:len(images)]), "ASSET_INVALID", "Reference roles must be ordered without gaps")
         supplied = {a["role"]: a for a in images}
-        declared = {a["slot"] for a in manifest["images"]}
+        active = [binding for binding in manifest["images"] if binding["nodeId"] not in inactive]
+        declared = {a["slot"] for a in active}
         require(all(slot in declared for slot in supplied if slot != "main"), "UNMAPPED_MEDIA", "Undeclared reference image")
-        for binding in manifest["images"]:
+        expected_refs = [slot for slot in SLOTS[1:] if slot in declared]
+        require([asset["role"] for asset in images[1:]] == expected_refs[:len(refs)], "ASSET_INVALID", "Reference roles must follow the connected slots")
+        for binding in active:
             require(not binding["required"] or binding["slot"] in supplied, "MISSING_MEDIA", "Required image slot is missing", field=binding["slot"])
         capture = copy.deepcopy(media["capture"])
         require(isinstance(capture, dict) and {"captureId", "documentId", "sourceBounds", "placementBounds", "selectionState"} <= set(capture),
@@ -259,7 +277,7 @@ class AssetRegistry:
             require(not real and "syntheticPolicy" not in capture, "MISSING_MEDIA", "Real selection asset is missing")
         policy = manifest["selection"]["missingPolicy"]
         require(real or policy != "error", "MISSING_MEDIA", "This function requires a real selection")
-        # For no selection the node applies the function's policy, even if the adapter supplied a synthetic PNG.
+        # Preserve the manifest policy on the wire. VP_Image uses hasSelection to distinguish real selections.
         return {"images": images, "selection": selection, "capture": capture,
                 "missingPolicy": policy, "runtime": {"width": main["width"], "height": main["height"],
                     "imageCount": len(images), "hasSelection": real, "documentId": main["documentId"],

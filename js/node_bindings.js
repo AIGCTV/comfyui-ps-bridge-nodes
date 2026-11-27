@@ -1,13 +1,18 @@
-import {t,nodeName} from "./i18n.js";
-/** Pure six-node rules shared by UI and tests. Node titles are never identities. */
-export const PARAMETER_TYPES = ["VP_Seed", "VP_Slider", "VP_Prompt", "VP_Batch"];
-export const NODE_TYPES = ["VP_Image", ...PARAMETER_TYPES, "VP_SendToPS"];
+import {t} from "./i18n.js";
+export const SLIDER_TYPES = ["VP_Slider", "VP_SliderFloat", "VP_SliderInt"];
+export const RESOLUTION_TYPES = ["VP_Resolution", "VP_ResolutionString"];
+export const RESOLUTION_TIERS = ["1k", "2k", "4k"];
+export const PARAMETER_TYPES = ["VP_Seed", ...SLIDER_TYPES, "VP_Prompt", "VP_Batch", "VP_Bool", ...RESOLUTION_TYPES];
+export const NODE_TYPES = ["VP_Image", "VP_ImageV2", ...PARAMETER_TYPES, "VP_SendToPS"];
+export const CATALOG_SHA256 = "483ee53fbcdf0586e1587318a1e8c8a6cc0c3b0e950085e51296989903e6fda9";
 export const SLOTS = ["main", "ref1", "ref2", "ref3", "ref4", "ref5"];
 export const SLOT_LABELS = ["main", "IMG2", "IMG3", "IMG4", "IMG5", "IMG6"];
 export const RETIRED = ["VP_Strings", "VP_Mask", "VP_RunInfo", "VP_Boolean", "VP_Enum", "Adv_Request", "Adv_SendToPS"];
 export const MAX_SEED = Number.MAX_SAFE_INTEGER;
-const OUTPUT_TYPES={VP_Image:["IMAGE","MASK","MASK","INT","INT"],VP_Seed:["INT"],VP_Slider:["FLOAT"],
+const OUTPUT_TYPES={VP_Image:["IMAGE","MASK","MASK","INT","INT"],VP_ImageV2:["IMAGE","IMAGE","MASK","MASK","INT","INT"],
+  VP_Seed:["INT"],VP_Slider:["FLOAT","INT"],VP_SliderFloat:["FLOAT"],VP_SliderInt:["INT"],VP_Bool:["BOOLEAN"],VP_Resolution:["INT"],VP_ResolutionString:["STRING"],
   VP_Prompt:["STRING"],VP_Batch:["INT"],VP_SendToPS:["IMAGE","MASK"]};
+export const isImageType = type => type === "VP_Image" || type === "VP_ImageV2";
 export const kind = node => node.comfyClass || node.type;
 export const widget = (node, name) => node.widgets?.find(w => w.name === name);
 export const value = (node, name) => widget(node, name)?.value;
@@ -25,8 +30,7 @@ export function graphNodes(graph) {
   return result;
 }
 export function issues(nodes) {
-  const found = [], counts = new Map(), slots = new Map();
-  const tooManyImages=nodes.filter(node=>kind(node)==="VP_Image").length>SLOTS.length;
+  const found = [];
   for (const node of nodes) {
     const type = kind(node);
     if(OUTPUT_TYPES[type]&&Array.isArray(node.outputs)
@@ -39,13 +43,13 @@ export function issues(nodes) {
         {id:node.id,type,ports:ports.join('; ')})});
     }
     if (RETIRED.includes(type)) found.push({node, message: t('Node {id} ({type}) is retired. Replace this affected node using the current node catalog.',{id:node.id,type})});
-    if (type === "VP_Image" && !SLOTS.includes(value(node,"slot")))
+    if (isImageType(type) && !SLOTS.includes(value(node,"slot")))
       found.push({node,message:t("Invalid image slot")});
   }
   return found;
 }
 export function freeSlot(nodes, excluding) {
-  const used = new Set(nodes.filter(n => n !== excluding && kind(n) === "VP_Image").map(n => value(n, "slot")));
+  const used = new Set(nodes.filter(n => n !== excluding && isImageType(kind(n))).map(n => value(n, "slot")));
   return SLOTS.find(slot => !used.has(slot));
 }
 export function assertGraph(graph) {

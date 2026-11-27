@@ -6,7 +6,7 @@ from urllib.parse import urlsplit
 from aiohttp import web, WSMsgType
 from .errors import BridgeError, require
 from .safe_diagnostics import operation_error
-from .json_codec import loads, canonical_bytes
+from .json_codec import loads, canonical_bytes, byte_digest
 from .manager import BridgeManager, BridgeClient
 from .protocol import BRIDGE_MAX_MESSAGE_BYTES, BRIDGE_MAX_ASSET_BYTES, contract_capabilities
 from .security import (is_loopback_ip, is_local_or_private_ip, lan_access_enabled,
@@ -60,6 +60,13 @@ def create_routes(service):
     manager = BridgeManager(service)
     service.manager = manager
     uploads = 0
+
+    def preview_response(request, png, width, height, tag):
+        headers = {"Cache-Control": "private, no-store", "ETag": '"' + tag + '"',
+                   "X-PS-Image-Width": str(width), "X-PS-Image-Height": str(height)}
+        if request.headers.get("If-None-Match") == headers["ETag"]:
+            return web.Response(status=304, headers=headers)
+        return web.Response(body=png, content_type="image/png", headers=headers)
     def identity(request, role=None):
         client_id = request.headers.get("X-PS-Bridge-Client-Id")
         actual = manager.identities.authenticate(client_id, request.headers.get("X-PS-Bridge-Client-Token"), role)
@@ -155,7 +162,6 @@ def create_routes(service):
 
     @route("POST", "/editor/preview", role="editor")
     async def editor_preview(request, owner):
-        from .json_codec import digest
         envelope = await read_body(request)
         validate_shape("editorPreviewRequest", envelope)
         def resolve_preview():
@@ -171,12 +177,30 @@ def create_routes(service):
                 binding = next((b for b in run["manifest"]["images"] if b["nodeId"] == payload["nodeId"]), None)
                 require(binding is not None, "BINDING_INVALID", "Unknown preview node")
                 asset = next((a for a in run["media"]["images"] if a["role"] == binding["slot"]), None)
-                require(asset is not None, "MISSING_MEDIA", "Optional image is absent", status=404)
-                return run, asset
-        run, asset = await service.work.run(resolve_preview)
-        png = await service.work.run(service.assets.preview, run["controllerClientId"], asset["assetId"])
-        return web.Response(body=png, content_type="image/png",
-                            headers={"Cache-Control": "private, no-store", "ETag": '"' + asset["sha256"] + '"'})
+                selection = run["media"]["selection"] if binding["slot"] == "main" and run["media"]["runtime"]["hasSelection"] else None
+                return run["controllerClientId"], asset, selection
+        controller, asset, selection = await service.work.run(resolve_preview)
+        if asset is None:
+            return web.Response(status=204, headers={"Cache-Control": "private, no-store"})
+        tag = byte_digest(canonical_bytes([asset["sha256"], selection["sha256"] if selection else None]))
+        if request.headers.get("If-None-Match") == '"' + tag + '"':
+            return preview_response(request, b"", asset["width"], asset["height"], tag)
+        png = await service.work.run(service.assets.selection_preview, controller, asset["assetId"],
+                                     selection["assetId"] if selection else None)
+        return preview_response(request, png, asset["width"], asset["height"], tag)
+
+    # Earlier clients probe these endpoints before starting an idle capture.
+    @route("GET", "/controller/live-preview", role="controller")
+    async def probe_live_preview(request, owner):
+        return {"available": False}
+
+    @route("PUT", "/controller/live-preview", role="controller", media=True)
+    async def put_live_preview(request, owner):
+        return web.Response(status=409)
+
+    @route("POST", "/editor/live-preview", role="editor")
+    async def get_live_preview(request, owner):
+        return web.Response(status=204, headers={"Cache-Control": "private, no-store"})
 
     @route("GET", "/runs/{runId}", role="controller")
     async def status(request, owner):
